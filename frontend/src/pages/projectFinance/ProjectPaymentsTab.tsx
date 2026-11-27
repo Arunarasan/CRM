@@ -372,6 +372,22 @@ const PAY_STATUS: Record<string, { text: string; cls: string; dot: string; icon:
 const methodLabel = (m?: string) => (m || "—").replace(/_/g, " ");
 
 /**
+ * Time of day the payment was entered (from createdAt). Shown only when it was entered on the
+ * payment's own date, so a back-dated payment never shows a misleading time.
+ */
+const payTime = (p: CustomerPayment): string | null => {
+  if (!p.createdAt || !p.paymentDate) return null;
+  const c = new Date(p.createdAt);
+  if (isNaN(c.getTime()) || format(c, "yyyy-MM-dd") !== String(p.paymentDate).slice(0, 10)) return null;
+  return format(c, "h:mm a");
+};
+const withTime = (p: CustomerPayment, dateFmt: string) => {
+  if (!p.paymentDate) return "—";
+  const t = payTime(p);
+  return format(new Date(p.paymentDate), dateFmt) + (t ? `, ${t}` : "");
+};
+
+/**
  * Money actually received on this project, as a timeline grouped by month. Cash field staff
  * collected on site (from their daily report) arrives PENDING_APPROVAL and is pinned on top with
  * Approve / Reject; office-collected money is added with "Record Payment" (confirmed immediately).
@@ -392,7 +408,9 @@ function PaymentsSection({ projectId, customerId, canWrite, canCollect, onChange
   const load = () => {
     setLoading(true);
     financeApi.getPayments({ projectId, size: 100 })
-      .then((r) => setRows([...(r.content || [])].sort((a, b) => String(b.paymentDate).localeCompare(String(a.paymentDate)))))
+      .then((r) => setRows([...(r.content || [])].sort((a, b) =>
+        String(b.paymentDate).localeCompare(String(a.paymentDate))
+        || String(b.createdAt || "").localeCompare(String(a.createdAt || "")))))
       .catch(() => setRows([]))
       .finally(() => setLoading(false));
   };
@@ -468,7 +486,7 @@ function PaymentsSection({ projectId, customerId, canWrite, canCollect, onChange
                           <span className="text-xs capitalize text-slate-500">{methodLabel(p.paymentMethod).toLowerCase()}</span>
                         </div>
                         <div className="text-[11px] text-slate-400 truncate">
-                          {p.paymentDate ? format(new Date(p.paymentDate), "dd MMM yyyy") : "—"}
+                          {withTime(p, "dd MMM yyyy")}
                           {p.collectedBy?.name && <> · collected by <span className="font-semibold text-slate-600">{p.collectedBy.name}</span></>}
                           {p.referenceNumber && <> · Ref {p.referenceNumber}</>}
                         </div>
@@ -504,7 +522,7 @@ function PaymentsSection({ projectId, customerId, canWrite, canCollect, onChange
                     <span className={`h-2 w-2 shrink-0 rounded-full ${st.dot}`} />
                     <div className="min-w-0 flex-1">
                       <div className="text-xs text-slate-500 truncate">
-                        {p.paymentDate ? format(new Date(p.paymentDate), "dd MMM") : "—"} · <span className="capitalize">{methodLabel(p.paymentMethod).toLowerCase()}</span>
+                        {withTime(p, "dd MMM")} · <span className="capitalize">{methodLabel(p.paymentMethod).toLowerCase()}</span>
                         {p.collectedBy?.name && <> · {p.collectedBy.name}</>}
                         {p.invoice?.invoiceNumber && <> · {p.invoice.invoiceNumber}</>}
                       </div>
@@ -560,7 +578,7 @@ function PaymentsSection({ projectId, customerId, canWrite, canCollect, onChange
                             )}
                           </div>
                           <div className="mt-1 text-[11px] text-slate-400 flex flex-wrap gap-x-2">
-                            <span>{p.paymentDate ? format(new Date(p.paymentDate), "EEE, dd MMM") : "—"}</span>
+                            <span>{withTime(p, "EEE, dd MMM")}</span>
                             {p.paymentNumber && <span>· {p.paymentNumber}</span>}
                             {p.invoice?.invoiceNumber && <span>· for {p.invoice.invoiceNumber}</span>}
                             {p.collectedBy?.name && <span className="inline-flex items-center gap-1">· <UserIcon className="h-3 w-3" /> {p.collectedBy.name}</span>}

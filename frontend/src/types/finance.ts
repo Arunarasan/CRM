@@ -106,6 +106,8 @@ export interface CustomerPayment {
   collectedBy?: FinRef | null;
   proofUrl?: string;
   remarks?: string;
+  /** When the payment was entered (server local time, no zone) — gives the time of day. */
+  createdAt?: string;
 }
 
 export interface CreditDebitNote {
