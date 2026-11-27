@@ -69,6 +69,7 @@ const StockMovement = lazy(() => import("./pages/inventory/StockMovement"));
 const StockTransfers = lazy(() => import("./pages/inventory/StockTransfers"));
 const MaterialRequests = lazy(() => import("./pages/inventory/MaterialRequests"));
 const DamageEntries = lazy(() => import("./pages/inventory/DamageEntries"));
+const InventoryCategories = lazy(() => import("./pages/inventory/Categories"));
 const PurchaseLayout = lazy(() => import("./pages/purchases/PurchaseLayout"));
 const PurchaseDashboard = lazy(() => import("./pages/purchases/PurchaseDashboard"));
 const PurchaseOrdersPage = lazy(() => import("./pages/purchases/PurchaseOrdersPage"));
@@ -261,6 +262,7 @@ function App() {
             <Route path="inventory" element={<InventoryLayout />}>
               <Route index element={<InventoryDashboard />} />
               <Route path="materials" element={<MaterialMaster />} />
+              <Route path="categories" element={<InventoryCategories />} />
               <Route path="warehouses" element={<Warehouses />} />
               <Route path="stock-movement" element={<StockMovement />} />
               <Route path="transfers" element={<StockTransfers />} />

@@ -36,4 +36,14 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
 
     java.util.Optional<Product> findFirstByMaterialCodeIgnoreCaseOrSkuIgnoreCaseOrBarcodeOrQrCode(
             String materialCode, String sku, String barcode, String qrCode);
+
+    /** Live products per main category: [categoryId, count]. */
+    @Query("SELECT p.category.id, COUNT(p) FROM Product p WHERE p.category IS NOT NULL "
+            + "AND (p.isDeleted IS NULL OR p.isDeleted = false) GROUP BY p.category.id")
+    java.util.List<Object[]> countByCategory();
+
+    /** Live products per sub-category: [categoryId, count]. */
+    @Query("SELECT p.subCategory.id, COUNT(p) FROM Product p WHERE p.subCategory IS NOT NULL "
+            + "AND (p.isDeleted IS NULL OR p.isDeleted = false) GROUP BY p.subCategory.id")
+    java.util.List<Object[]> countBySubCategory();
 }

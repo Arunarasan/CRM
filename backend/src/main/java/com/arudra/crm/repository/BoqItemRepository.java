@@ -19,4 +19,11 @@ public interface BoqItemRepository extends JpaRepository<BoqItem, Long> {
      * pre-revision item finds its counterpart on the current revision.
      */
     Optional<BoqItem> findFirstByBoqIdAndOriginItemId(Long boqId, Long originItemId);
+
+    /** Every category name typed on a quote sheet, with how many sheets use it — most used first. */
+    @org.springframework.data.jpa.repository.Query("SELECT TRIM(bi.category), COUNT(DISTINCT bi.boq.id) FROM BoqItem bi "
+            + "WHERE bi.category IS NOT NULL AND TRIM(bi.category) <> '' AND (bi.isDeleted IS NULL OR bi.isDeleted = false) "
+            + "AND (bi.boq.isDeleted IS NULL OR bi.boq.isDeleted = false) "
+            + "GROUP BY TRIM(bi.category) ORDER BY COUNT(DISTINCT bi.boq.id) DESC")
+    List<Object[]> categoryUsage();
 }

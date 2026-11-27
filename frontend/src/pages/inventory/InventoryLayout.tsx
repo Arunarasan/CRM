@@ -1,12 +1,13 @@
 import { NavLink, Outlet } from "react-router-dom";
 import {
-  LayoutDashboard, Boxes, Warehouse, ArrowLeftRight,
+  LayoutDashboard, Boxes, Tags, Warehouse, ArrowLeftRight,
   Send, ClipboardList, AlertTriangle,
 } from "lucide-react";
 
 const TABS = [
   { to: "/inventory", label: "Dashboard", icon: LayoutDashboard, end: true },
   { to: "/inventory/materials", label: "Material Master", icon: Boxes },
+  { to: "/inventory/categories", label: "Categories", icon: Tags },
   { to: "/inventory/warehouses", label: "Warehouses", icon: Warehouse },
   { to: "/inventory/stock-movement", label: "Stock Movement", icon: ArrowLeftRight },
   { to: "/inventory/transfers", label: "Transfers", icon: Send },

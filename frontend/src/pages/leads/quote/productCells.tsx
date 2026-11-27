@@ -42,8 +42,11 @@ export function useCategories() {
     return m;
   }, [list]);
   const add = (c: InventoryCategory) => {
-    setList((l) => [...l, c]);
-    categoriesCache = Promise.resolve([...list, c]);
+    setList((l) => {
+      const next = [...l, c];
+      categoriesCache = Promise.resolve(next);   // other quotes opened later see it too
+      return next;
+    });
   };
   return { list, byName, add };
 }
@@ -153,16 +156,27 @@ export function NewCategoryForm({ categories, used, onAdd, onSaveCategory, onCan
   const [busy, setBusy] = useState(false);
   const usedSet = new Set(used.map(norm));
   const website = useWebsiteCatalog();
-  // Inventory categories first, then the website's (same name only once).
+  // Categories typed on earlier quotes — fetched fresh each time, so one added a minute ago shows.
+  const [pastQuotes, setPastQuotes] = useState<{ name: string; quotes: number }[]>([]);
+  useEffect(() => {
+    let alive = true;
+    inventoryApi.getCategoriesUsedOnQuotes().then((l) => alive && setPastQuotes(l || [])).catch(() => {});
+    return () => { alive = false; };
+  }, []);
+  // Saved inventory categories, then ones used on earlier quotes (most used first), then the
+  // website's — each name once, ignoring capitals.
   const all = useMemo(() => {
     const seen = new Set(categories.map((c) => norm(c.name)));
-    const web = website.categories.filter((c) => !seen.has(norm(c.name)))
+    const fromQuotes = pastQuotes.filter((c) => !seen.has(norm(c.name)) && (seen.add(norm(c.name)), true))
+      .map((c, i) => ({ id: -1_000_000 - i, name: c.name } as InventoryCategory));
+    const web = website.categories.filter((c) => !seen.has(norm(c.name)) && (seen.add(norm(c.name)), true))
       .map((c) => ({ id: -c.id, name: c.name } as InventoryCategory));
-    return [...categories, ...web];
-  }, [categories, website.categories]);
+    return [...categories, ...fromQuotes, ...web];
+  }, [categories, pastQuotes, website.categories]);
   const options = all.filter((c) => !usedSet.has(norm(c.name)));
   const t = norm(name);
-  const suggestions = (t ? options.filter((c) => norm(c.name).includes(t)) : options).slice(0, 12);
+  // Every saved category is offered (scrolls when long); typing narrows the list.
+  const suggestions = t ? options.filter((c) => norm(c.name).includes(t)) : options;
   const saved = all.find((c) => norm(c.name) === t);
   const already = usedSet.has(t);
 
@@ -193,7 +207,7 @@ export function NewCategoryForm({ categories, used, onAdd, onSaveCategory, onCan
           value={name} onChange={(e) => setName(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); submit(); } if (e.key === "Escape" && onCancel) { e.stopPropagation(); onCancel(); } }} />
         <datalist id={CATEGORY_LIST}>
-          {options.map((c) => <option key={c.id} value={c.name} />)}
+          {options.map((c) => <option key={norm(c.name)} value={c.name} />)}
         </datalist>
         <Button className="h-10 bg-[#B45309] hover:bg-[#92400E] text-white" disabled={!name.trim() || already || busy} onClick={() => submit()}>
           {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />} Create
@@ -209,10 +223,12 @@ export function NewCategoryForm({ categories, used, onAdd, onSaveCategory, onCan
       )}
       {suggestions.length > 0 && (
         <div>
-          <p className="mb-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{t ? "Matching saved categories" : "Saved categories"}</p>
-          <div className="flex flex-wrap gap-1.5">
+          <p className="mb-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+            {t ? "Matching saved categories" : "Saved categories"} <span className="normal-case tracking-normal">({suggestions.length})</span>
+          </p>
+          <div className="flex max-h-56 flex-wrap gap-1.5 overflow-y-auto overscroll-contain pr-1">
             {suggestions.map((c) => (
-              <button key={c.id} type="button" onClick={() => submit(c.name)}
+              <button key={norm(c.name)} type="button" onClick={() => submit(c.name)}
                 className="h-8 rounded-full border bg-background px-3 text-xs font-medium hover:border-[#D97706] hover:bg-[#FFFBEB] active:scale-[0.98]">
                 {c.name}
               </button>

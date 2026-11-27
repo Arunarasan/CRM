@@ -8,6 +8,21 @@ import {
 // Thin typed wrapper around /api/inventory, /api/purchases (purchase-requests), and the
 // inventory-scoped /api/reports endpoints — mirrors boqApi.ts's conventions.
 
+/** One row of the Inventory → Categories page. */
+export interface CategorySummary {
+  id: number;
+  name: string;
+  code?: string | null;
+  description?: string | null;
+  parentId?: number | null;
+  parentName?: string | null;
+  /** Live products using it as category or sub-category. */
+  products: number;
+  /** Quotes with a line in a category of this name. */
+  quotes: number;
+  hasChildren: boolean;
+}
+
 const BASE = '/inventory';
 
 export const inventoryApi = {
@@ -43,6 +58,10 @@ export const inventoryApi = {
   // Categories
   getCategories: () => api.get<InventoryCategory[]>(`${BASE}/categories`).then((r) => r.data),
   getRootCategories: () => api.get<InventoryCategory[]>(`${BASE}/categories/roots`).then((r) => r.data),
+  /** Inventory → Categories page rows: product count, quote usage and parent per category. */
+  getCategorySummary: () => api.get<CategorySummary[]>(`${BASE}/categories/summary`).then((r) => r.data),
+  /** Category names already used on quote sheets, most used first (saved to the catalogue or not). */
+  getCategoriesUsedOnQuotes: () => api.get<{ name: string; quotes: number }[]>(`${BASE}/categories/used-on-quotes`).then((r) => r.data),
   createCategory: (category: Partial<InventoryCategory>) => api.post<InventoryCategory>(`${BASE}/categories`, category).then((r) => r.data),
   updateCategory: (id: number, category: Partial<InventoryCategory>) => api.put<InventoryCategory>(`${BASE}/categories/${id}`, category).then((r) => r.data),
   deleteCategory: (id: number) => api.delete(`${BASE}/categories/${id}`),
