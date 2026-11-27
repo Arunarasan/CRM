@@ -8,6 +8,7 @@ import lombok.Setter;
 @Getter
 @Setter
 @Entity
+@EntityListeners(com.arudra.crm.entity.listener.TimelineMirrorListener.class)
 @Table(name = "lead_documents")
 public class LeadDocument extends BaseEntity {
 

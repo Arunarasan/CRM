@@ -10,6 +10,7 @@ import java.time.LocalDateTime;
 @Getter
 @Setter
 @Entity
+@EntityListeners(com.arudra.crm.entity.listener.TimelineMirrorListener.class)
 @Table(name = "measurement_activity_logs")
 public class MeasurementActivityLog extends BaseEntity {
 

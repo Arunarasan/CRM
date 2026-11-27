@@ -40,6 +40,7 @@ public class ProjectConversionRequestService {
     @Autowired @Lazy private ProjectQuoteChangeService projectQuoteChangeService;
     @Autowired @Lazy private FinanceService financeService;
     @Autowired @Lazy private LeadService leadService;
+    @Autowired private TimelineService timelineService;
 
     /** Admins and project managers decide requests (and may still create projects directly). */
     public static boolean canDecide(User user) {
@@ -188,6 +189,15 @@ public class ProjectConversionRequestService {
         if (amount != null) r.setAdvanceAmount(amount);
         if (!blank(method)) r.setPaymentMethod(method.trim());
         requestRepository.save(r);
+
+        timelineService.record(TimelineService.Entry.of("APPROVAL", "PROJECT_APPROVED",
+                        "Project " + project.getProjectCode() + " created — approved by " + admin.getName())
+                .lead(r.getLeadId()).project(project.getId()).actor(admin)
+                .detail(advance != null && advance.signum() > 0
+                        ? "Advance " + TimelineService.inr(advance) + (blank(payMethod) ? "" : " (" + payMethod + ")")
+                          + (collector != null ? " collected by " + collector.getName() : "")
+                        : "No advance")
+                .source("PROJECT_CONVERSION_REQUEST", r.getId()));
 
         if (collector != null && !collector.getId().equals(admin.getId())) {
             notificationService.dispatch("Project approved",

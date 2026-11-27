@@ -7,6 +7,7 @@ import lombok.Setter;
 @Getter
 @Setter
 @Entity
+@EntityListeners(com.arudra.crm.entity.listener.TimelineMirrorListener.class)
 @Table(name = "quotation_activities")
 public class QuotationActivity extends BaseEntity {
 

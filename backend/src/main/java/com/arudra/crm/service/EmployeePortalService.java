@@ -1127,7 +1127,8 @@ public class EmployeePortalService {
                     + (saved.getTodaysWork() != null ? " — " + saved.getTodaysWork() : ""));
             projectActivityLogRepository.save(log);
         }
-        if (saved.getLead() != null) {
+        // A project's report already reaches the lead's timeline through the project entry above.
+        if (saved.getLead() != null && saved.getProject() == null) {
             leadService.logActivity(saved.getLead(), "DAILY_REPORT",
                     currentUser.getName() + " submitted a daily report for " + saved.getReportDate()
                             + (saved.getTodaysWork() != null ? " — " + saved.getTodaysWork() : ""),

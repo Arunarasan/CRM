@@ -711,7 +711,9 @@ public class LeadService {
         note.setContent(content);
         note.setAuthor(currentUser);
         LeadNote saved = leadNoteRepository.save(note);
-        logActivity(lead, "NOTE_ADDED", "Note added.", currentUser);
+        String text = content == null ? "" : content.trim();
+        logActivity(lead, "NOTE_ADDED", text.isEmpty() ? "Note added."
+                : "Note: " + (text.length() > 500 ? text.substring(0, 500) + "…" : text), currentUser);
         return saved;
     }
 

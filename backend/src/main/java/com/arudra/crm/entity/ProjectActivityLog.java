@@ -9,6 +9,7 @@ import java.time.LocalDateTime;
 @Getter
 @Setter
 @Entity
+@EntityListeners(com.arudra.crm.entity.listener.TimelineMirrorListener.class)
 @Table(name = "project_activity_logs", indexes = {
     @Index(name = "idx_pal_project", columnList = "project_id")
 })

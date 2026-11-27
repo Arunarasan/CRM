@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { useParams, Link, useNavigate } from "react-router-dom";
+import UnifiedTimeline from "@/components/timeline/UnifiedTimeline";
 import api from "@/lib/api";
 import { uploadFile, resolveFileUrl } from "@/lib/uploadFile";
 import { projectApi, AvailableQuotation } from "@/api/projectApi";
@@ -216,7 +217,7 @@ const TAB_GROUPS: { id: string; label: string; icon: React.ComponentType<{ class
   { id: "resources", label: "Resources", icon: Package, sections: [
     ["purchaseOrders", "Purchase Orders"], ["goodsReceived", "Goods Received"],
   ] },
-  { id: "activity", label: "Activity", icon: History, sections: [["activity", "Activity"]] },
+  { id: "activity", label: "Timeline", icon: History, sections: [["activity", "Timeline"]] },
   // Shown only once the project is COMPLETED (see the tab-strip filter below).
   { id: "service", label: "Service & Warranty", icon: Settings, sections: [["serviceWarranty", "Service & Warranty"]] },
 ];
@@ -1296,9 +1297,7 @@ export default function ProjectCommandCenter() {
                         <div className={CARD}>
                           <div className="flex items-center justify-between mb-1">
                             <h3 className={CARD_TITLE}><History className="w-5 h-5 text-emerald-700"/> Recent Activity</h3>
-                            {activityFeed.length > 6 && (
-                              <button type="button" onClick={() => setActiveTab('activity')} className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 hover:text-emerald-900">View all {activityFeed.length} <ArrowRight className="w-3.5 h-3.5" /></button>
-                            )}
+                            <button type="button" onClick={() => setActiveTab('activity')} className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 hover:text-emerald-900">Full timeline <ArrowRight className="w-3.5 h-3.5" /></button>
                           </div>
                           <ActivityList items={activityFeed.slice(0, 6)} />
                         </div>
@@ -1357,12 +1356,9 @@ export default function ProjectCommandCenter() {
               })()}
             </TabsContent>
 
-            {/* ACTIVITY TAB — the full feed */}
+            {/* TIMELINE TAB — one continuous lead → project history (payments, documents, quotes, approvals…) */}
             <TabsContent value="activity" className="mt-0 h-full outline-none">
-              <div className={CARD}>
-                <h3 className={`${CARD_TITLE} mb-3`}><History className="w-5 h-5 text-emerald-700"/> All Activity</h3>
-                <ActivityList items={activityFeed} />
-              </div>
+              <UnifiedTimeline projectId={project.id} />
             </TabsContent>
 
             {/* PHASES & ROOMS TAB */}

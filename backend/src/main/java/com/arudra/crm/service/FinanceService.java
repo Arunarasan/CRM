@@ -45,6 +45,7 @@ public class FinanceService {
     @Autowired private QuotationRepository quotationRepository;
     @Autowired private UserRepository userRepository;
     @Autowired private NotificationService notificationService;
+    @Autowired private TimelineService timelineService;
     @Autowired private DocumentNumberService documentNumberService;
     @Autowired private InventoryService inventoryService;
     @Autowired private TaskService taskService;
@@ -1113,6 +1114,7 @@ public class FinanceService {
         if ("CONFIRMED".equals(saved.getStatus())) {
             applyConfirmedPayment(saved);
         }
+        timelineService.paymentRecorded(saved);
         return saved;
     }
 
@@ -1230,6 +1232,7 @@ public class FinanceService {
         payment.setStatus("CONFIRMED");
         CustomerPayment saved = paymentRepository.save(payment);
         applyConfirmedPayment(saved);
+        timelineService.paymentApproved(saved);
         return saved;
     }
 
@@ -1242,7 +1245,9 @@ public class FinanceService {
         }
         payment.setStatus("REJECTED");
         payment.setRemarks((payment.getRemarks() == null ? "" : payment.getRemarks() + " | ") + "Rejected: " + reason);
-        return paymentRepository.save(payment);
+        CustomerPayment rejected = paymentRepository.save(payment);
+        timelineService.paymentRejected(rejected, reason);
+        return rejected;
     }
 
     /**
@@ -1290,6 +1295,7 @@ public class FinanceService {
             }
         }
         if (saved.getInvoice() != null && saved.getInvoice().getId() != null) recalculateInvoice(saved.getInvoice().getId());
+        timelineService.paymentEdited(saved, old);
         return saved;
     }
 
@@ -1312,6 +1318,7 @@ public class FinanceService {
         p.setDeletedBy(user != null ? user.getEmail() : "system");
         CustomerPayment saved = paymentRepository.save(p);
         if (saved.getInvoice() != null && saved.getInvoice().getId() != null) recalculateInvoice(saved.getInvoice().getId());
+        timelineService.paymentDeleted(saved, reason);
         return saved;
     }
 

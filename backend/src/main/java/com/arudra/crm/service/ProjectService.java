@@ -19,6 +19,7 @@ public class ProjectService {
 
     @Autowired private com.arudra.crm.repository.ProjectWorkLineRepository workLineRepository;
     @Autowired private TeamSummaryService teamSummaryService;
+    @Autowired private TimelineService timelineService;
     @Autowired @org.springframework.context.annotation.Lazy private ProjectWorkService projectWorkService;
     @Autowired @org.springframework.context.annotation.Lazy private EmployeeTaskService employeeTaskService;
     @Autowired @org.springframework.context.annotation.Lazy private SmartAssignmentService smartAssignmentService;
@@ -954,7 +955,10 @@ public class ProjectService {
         Project project = getProjectById(projectId);
         document.setProject(project);
         document.setUploadedBy(user);
-        return documentRepository.save(document);
+        ProjectDocument saved = documentRepository.save(document);
+        timelineService.projectDocumentAdded(saved.getId(), projectId, saved.getFileName(), saved.getDocumentType(),
+                saved.getRemarks(), user);
+        return saved;
     }
 
     /** Point an existing document row at a new (e.g. edited) file, keeping its type/remarks/history. */
@@ -987,6 +991,7 @@ public class ProjectService {
         doc.setIsDeleted(true);
         doc.setDeletedAt(java.time.LocalDateTime.now());
         documentRepository.save(doc);
+        if (doc.getProject() != null) timelineService.projectDocumentDeleted(doc.getId(), doc.getProject().getId(), doc.getFileName());
     }
 
     public ProjectPayment addPayment(Long projectId, ProjectPayment payment, User user) {
