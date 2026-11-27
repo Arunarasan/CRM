@@ -83,4 +83,6 @@ public interface InvoiceRepository extends JpaRepository<Invoice, Long> {
            "and (i.quotation.id = :quotationId or i.project.id = :projectId) " +
            "order by i.date asc, i.id asc")
     List<Invoice> findSharedOnQuote(@Param("quotationId") Long quotationId, @Param("projectId") Long projectId);
+
+    java.util.Optional<Invoice> findByShareToken(String shareToken);
 }

@@ -64,11 +64,56 @@ export const publicApi = {
   respondQuote: (token: string, payload: { action: 'CHANGES_REQUESTED' | 'DECLINED'; name: string; note: string }) =>
     api.post<SharedQuote>(`/public/quote/${token}/respond`, payload).then((r) => r.data),
 
+  // Public, no-login invoice link (/invoice/:token) sent from the CRM's invoice "Share"
+  invoice: (token: string) =>
+    api.get<SharedInvoice>(`/public/invoice/${token}`).then((r) => r.data),
+
   // Public, no-login employee review (personal QR link → capture + Google redirect)
   employeeReviewInfo: (token: string) =>
     api.get<EmployeeReviewInfo>(`/public/employee-review/${token}`).then((r) => r.data),
   submitEmployeeReview: (token: string, payload: Record<string, unknown>) =>
     api.post<{ googleReviewUrl: string | null }>(`/public/employee-review/${token}`, payload).then((r) => r.data),
+}
+
+export interface SharedInvoiceItem {
+  description: string
+  hsnCode?: string | null
+  unit?: string | null
+  quantity: number
+  unitPrice: number
+  gstRate?: number | null
+  amount: number
+  notes?: string | null
+  imageUrl?: string | null
+}
+
+export interface SharedInvoice {
+  invoiceNumber: string
+  invoiceType?: string | null
+  status: string
+  date?: string | null
+  dueDate?: string | null
+  customerName?: string | null
+  customerAddress?: string | null
+  customerGstin?: string | null
+  placeOfSupply?: string | null
+  quotationNumber?: string | null
+  items: SharedInvoiceItem[]
+  subTotal: number
+  discountAmount: number
+  taxInclusive: boolean
+  gstType?: string | null
+  gstAmount: number
+  cgstAmount: number
+  sgstAmount: number
+  igstAmount: number
+  roundOff: number
+  retentionAmount: number
+  totalAmount: number
+  amountPaid: number
+  balanceDue: number
+  terms?: string | null
+  pdfUrl?: string | null
 }
 
 export interface EmployeeReviewInfo {

@@ -59,6 +59,17 @@ public class QuotationController {
         return ResponseEntity.ok(res);
     }
 
+    /** Log one send of the customer link (copy / WhatsApp / SMS / email / device share) on the timeline. */
+    @PostMapping("/{id}/share/log")
+    @PreAuthorize(READ)
+    public ResponseEntity<Void> logShare(@PathVariable Long id, @RequestBody Map<String, Object> body) {
+        Object ch = body == null ? null : body.get("channel");
+        Object inv = body == null ? null : body.get("invoiceId");
+        Long invoiceId = inv instanceof Number n ? n.longValue() : null;
+        shareService.logShare(id, ch == null ? null : ch.toString(), invoiceId);
+        return ResponseEntity.noContent().build();
+    }
+
     @PostMapping("/{id}/share/regenerate")
     @PreAuthorize(WRITE)
     public ResponseEntity<Map<String, Object>> regenerateShare(@PathVariable Long id) {

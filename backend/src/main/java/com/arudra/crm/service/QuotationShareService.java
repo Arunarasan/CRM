@@ -31,13 +31,20 @@ public class QuotationShareService {
     private final QuotationRepository quotationRepository;
     private final NotificationService notificationService;
     private final InvoiceRepository invoiceRepository;
+    private final TimelineService timelineService;
 
     public QuotationShareService(QuotationRepository quotationRepository, NotificationService notificationService,
-                                 InvoiceRepository invoiceRepository) {
+                                 InvoiceRepository invoiceRepository, TimelineService timelineService) {
         this.quotationRepository = quotationRepository;
         this.notificationService = notificationService;
         this.invoiceRepository = invoiceRepository;
+        this.timelineService = timelineService;
     }
+
+    /** Channels a staff member can send the customer link through (logged on the lead/project timeline). */
+    private static final Map<String, String> CHANNELS = Map.of(
+            "COPY", "copied", "WHATSAPP", "shared on WhatsApp", "SMS", "shared by SMS",
+            "EMAIL", "shared by email", "NATIVE", "shared from the device");
 
     // ---------------- Staff (authenticated) ----------------
 
@@ -67,6 +74,38 @@ public class QuotationShareService {
         if (enabled && (q.getShareToken() == null || q.getShareToken().isBlank())) q.setShareToken(newToken());
         q.setShareEnabled(enabled);
         return linkState(quotationRepository.save(q));
+    }
+
+    /**
+     * "Quote QT-… shared on WhatsApp" on the unified timeline; unknown channels are refused. With an
+     * invoice (one shown on this quotation's link) it is logged as "Invoice INV-… shared on WhatsApp" (BILLING).
+     */
+    public void logShare(Long quotationId, String channel, Long invoiceId) {
+        String ch = channel == null ? "" : channel.trim().toUpperCase();
+        String verb = CHANNELS.get(ch);
+        if (verb == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown share channel.");
+        Quotation q = find(quotationId);
+        Long leadId = q.getLead() != null ? q.getLead().getId() : null;
+        Long projectId = q.getProject() != null ? q.getProject().getId() : null;
+        String sep = "COPY".equals(ch) ? " link " : " ";
+        if (invoiceId != null) {
+            Invoice inv = invoiceRepository.findById(invoiceId)
+                    .filter(i -> !Boolean.TRUE.equals(i.getIsDeleted()))
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Invoice not found."));
+            boolean belongs = (inv.getQuotation() != null && quotationId.equals(inv.getQuotation().getId()))
+                    || (inv.getProject() != null && inv.getProject().getId().equals(projectId));
+            if (!belongs) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invoice is not on this quotation's link.");
+            String number = inv.getInvoiceNumber() != null ? inv.getInvoiceNumber() : "#" + inv.getId();
+            timelineService.record(TimelineService.Entry.of("BILLING", "INVOICE_SHARED",
+                            "Invoice " + number + sep + verb)
+                    .detail("Via the quotation link" + (q.getQuotationNumber() != null ? " (" + q.getQuotationNumber() + ")" : ""))
+                    .lead(leadId).project(inv.getProject() != null ? inv.getProject().getId() : projectId)
+                    .ref(inv.getInvoiceNumber()));
+            return;
+        }
+        String number = q.getQuotationNumber() != null ? q.getQuotationNumber() : "#" + q.getId();
+        timelineService.record(TimelineService.Entry.of("QUOTATION", "QUOTE_SHARED", "Quote " + number + sep + verb)
+                .lead(leadId).project(projectId).ref(q.getQuotationNumber()));
     }
 
     @Transactional(readOnly = true)

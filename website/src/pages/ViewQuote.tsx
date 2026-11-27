@@ -113,7 +113,7 @@ function LetterheadText({ site }: { site: Site }) {
 }
 
 /* ---------- Layout shell: brand only, no site navigation ---------- */
-function Shell({ site, children }: { site: Site; children: React.ReactNode }) {
+export function Shell({ site, children }: { site: Site; children: React.ReactNode }) {
   return (
     <div className="min-h-screen bg-ivory print:bg-white">
       {/* Letterhead banner — the same one at the top of the printed quotation and the PDF */}
@@ -128,9 +128,10 @@ function Shell({ site, children }: { site: Site; children: React.ReactNode }) {
   )
 }
 
-function ContactButtons({ site, quote, className = '' }: { site: Site; quote?: string; className?: string }) {
+export function ContactButtons({ site, quote, invoice, className = '' }: { site: Site; quote?: string; invoice?: string; className?: string }) {
   const wa = (site.whatsappNumber || '').replace(/\D/g, '')
-  const text = quote ? `Hello, I have a question about quotation ${quote}.` : 'Hello'
+  const text = invoice ? `Hello, I have a question about invoice ${invoice}.`
+    : quote ? `Hello, I have a question about quotation ${quote}.` : 'Hello'
   return (
     <div className={`flex flex-wrap gap-2 ${className}`}>
       {site.phone && (

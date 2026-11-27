@@ -25,6 +25,7 @@ const TrackProject = lazy(() => import('@/pages/TrackProject'))
 
 // Public, no-login quotation link sent with the PDF by the CRM's "Share Quote" (link-only).
 const ViewQuote = lazy(() => import('@/pages/ViewQuote'))
+const ViewInvoice = lazy(() => import('@/pages/ViewInvoice'))
 
 // Public, no-login employee review (personal QR link → capture + Google redirect).
 const ReviewEmployee = lazy(() => import('@/pages/ReviewEmployee'))
@@ -61,6 +62,8 @@ export default function App() {
 
         {/* Public, no-login quotation link (standalone, own chrome) */}
         <Route path="q/:token" element={<ViewQuote />} />
+        {/* Customer invoice link sent from the CRM — no login, read-only, printable */}
+        <Route path="invoice/:token" element={<ViewInvoice />} />
 
         {/* Public, no-login employee review via personal QR (standalone, own chrome) */}
         <Route path="r/:token" element={<ReviewEmployee />} />

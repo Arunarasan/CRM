@@ -36,6 +36,7 @@ public class FinanceController {
     @Autowired private com.arudra.crm.service.SalesReturnService salesReturnService;
     @Autowired private com.arudra.crm.service.CompanyTransactionService companyTransactionService;
     @Autowired private CurrentUserService currentUserService;
+    @Autowired private com.arudra.crm.service.InvoiceShareService invoiceShareService;
 
     // =====================================================================
     // Invoices
@@ -157,6 +158,43 @@ public class FinanceController {
     @PreAuthorize("hasAuthority('ROLE_ADMIN')")
     public ResponseEntity<Void> deleteInvoice(@PathVariable Long id, @RequestParam String remark) {
         financeService.deleteInvoice(id, remark, currentUserService.getCurrentUser());
+        return ResponseEntity.noContent().build();
+    }
+
+    // ---- Customer invoice link (/invoice/{token}) ----
+
+    @GetMapping("/invoices/{id}/share")
+    @PreAuthorize(READ)
+    public ResponseEntity<java.util.Map<String, Object>> invoiceShareState(@PathVariable Long id) {
+        return ResponseEntity.ok(invoiceShareService.state(id));
+    }
+
+    /** Make (or keep) the invoice's customer link. */
+    @PostMapping("/invoices/{id}/share")
+    @PreAuthorize(READ)
+    public ResponseEntity<java.util.Map<String, Object>> shareInvoice(@PathVariable Long id) {
+        return ResponseEntity.ok(invoiceShareService.share(id));
+    }
+
+    @PostMapping("/invoices/{id}/share/regenerate")
+    @PreAuthorize(WRITE)
+    public ResponseEntity<java.util.Map<String, Object>> regenerateInvoiceShare(@PathVariable Long id) {
+        return ResponseEntity.ok(invoiceShareService.regenerate(id));
+    }
+
+    @PutMapping("/invoices/{id}/share")
+    @PreAuthorize(WRITE)
+    public ResponseEntity<java.util.Map<String, Object>> setInvoiceShareEnabled(@PathVariable Long id,
+                                                                                @RequestBody java.util.Map<String, Object> body) {
+        return ResponseEntity.ok(invoiceShareService.setEnabled(id, Boolean.TRUE.equals(body.get("enabled"))));
+    }
+
+    /** Log one send of the invoice link (copy / WhatsApp / SMS / email / device share) on the timeline. */
+    @PostMapping("/invoices/{id}/share/log")
+    @PreAuthorize(READ)
+    public ResponseEntity<Void> logInvoiceShare(@PathVariable Long id, @RequestBody java.util.Map<String, Object> body) {
+        Object ch = body == null ? null : body.get("channel");
+        invoiceShareService.logShare(id, ch == null ? null : ch.toString());
         return ResponseEntity.noContent().build();
     }
 

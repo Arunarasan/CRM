@@ -5,7 +5,7 @@ import { format } from "date-fns";
 import { useNavigate } from "react-router-dom";
 import {
   Plus, Trash2, Pencil, FileText, Loader2, IndianRupee, AlertCircle,
-  CheckCircle2, RotateCcw, Printer, Ban, Clock, User as UserIcon, MessageCircle, Link2, RefreshCw,
+  CheckCircle2, RotateCcw, Printer, Ban, Clock, User as UserIcon, Share2,
 } from "lucide-react";
 import { financeApi } from "@/api/financeApi";
 import { smartAssignmentApi, type RosterRow } from "@/api/smartAssignmentApi";
@@ -20,6 +20,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { toast } from "@/components/ui/toast";
 import DeleteWithRemarkDialog from "@/components/DeleteWithRemarkDialog";
 import { openInvoicePdf, shareInvoiceWhatsApp, buildInvoicePdfFile } from "./printInvoice";
+import InvoiceShareDialog from "./InvoiceShareDialog";
 import { uploadFile } from "@/lib/uploadFile";
 import { MoneySection } from "./MoneySection";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -129,6 +130,9 @@ export default function ProjectPaymentsTab({ project, onChanged, mode = "billing
   const [payFor, setPayFor] = useState<Invoice | null>(null);
   const [editInv, setEditInv] = useState<Invoice | null>(null);
   const [deleteInv, setDeleteInv] = useState<Invoice | null>(null);
+  const [shareInvId, setShareInvId] = useState<number | null>(null);
+  const setShareInv = (inv: Invoice) => setShareInvId(inv.id);
+  const shareInv = shareInvId != null ? invoices.find((x) => x.id === shareInvId) ?? null : null;
 
   // Show an issued invoice on the customer's quotation link: upload a fresh PDF (current paid / balance), then switch it on.
   const setQuoteShare = async (inv: Invoice, enabled: boolean) => {
@@ -278,20 +282,11 @@ export default function ProjectPaymentsTab({ project, onChanged, mode = "billing
                       {canWrite && i.status === "PAID" && !busy && (
                         <ActionBtn onClick={() => markUnpaid(i)} tone="red" title="Mark unpaid"><RotateCcw className="h-3.5 w-3.5" /></ActionBtn>
                       )}
-                      {live && customerPhone && (
-                        <button type="button" onClick={() => sendWhatsApp(i)} title="Send PDF + message on WhatsApp" aria-label={`Send ${i.invoiceNumber} on WhatsApp`}
-                          className="inline-flex items-center rounded-md border border-slate-200 px-1.5 py-1 text-slate-600 hover:bg-slate-50"><MessageCircle className="h-3.5 w-3.5" /></button>
-                      )}
-                      {canWrite && live && !busy && (
-                        <>
-                          <ActionBtn onClick={() => setQuoteShare(i, !i.shareOnQuote)} tone={i.shareOnQuote ? "green" : undefined}
-                            title={i.shareOnQuote ? "Shown on the customer's quotation link — click to hide" : "Show this invoice on the customer's quotation link"}>
-                            <Link2 className="h-3.5 w-3.5" /> {i.shareOnQuote ? "On quote link" : "Quote link"}
-                          </ActionBtn>
-                          {i.shareOnQuote && (
-                            <ActionBtn onClick={() => setQuoteShare(i, true)} title="Refresh the shared PDF (after a payment or change)"><RefreshCw className="h-3.5 w-3.5" /></ActionBtn>
-                          )}
-                        </>
+                      {live && (
+                        <ActionBtn onClick={() => setShareInv(i)} tone={i.shareToken || i.shareOnQuote ? "green" : undefined}
+                          title="Share this invoice with the customer — invoice link, quotation link or the PDF on WhatsApp">
+                          <Share2 className="h-3.5 w-3.5" /> Share
+                        </ActionBtn>
                       )}
                       <ActionBtn onClick={() => doPrint(i)} title={`Print ${i.invoiceNumber}`}><Printer className="h-3.5 w-3.5" /></ActionBtn>
                       {isAdmin && !busy && (
@@ -331,6 +326,12 @@ export default function ProjectPaymentsTab({ project, onChanged, mode = "billing
           onClose={() => { setMakerOpen(false); setEditInv(null); }}
           onSaved={() => { setMakerOpen(false); setEditInv(null); reloadAll(); onChanged?.(); }}
         />
+      )}
+      {shareInv && (
+        <InvoiceShareDialog invoice={shareInv} project={project} canWrite={canWrite} busy={busyId === shareInv.id}
+          onToggle={(enabled) => setQuoteShare(shareInv, enabled)}
+          onSendPdf={customerPhone ? () => sendWhatsApp(shareInv) : undefined}
+          onClose={() => setShareInvId(null)} />
       )}
       <DeleteWithRemarkDialog open={!!deleteInv} title={`Delete ${deleteInv?.invoiceNumber ?? "invoice"}`} subject="Invoice"
         hint={deleteInv && deleteInv.status !== "DRAFT"

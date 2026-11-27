@@ -28,6 +28,11 @@ export const quotationApi = {
   /** The customer link (/q/{token}) sent by "Share Quote", remembering the PDF sent with it. */
   share: (id: number, pdfUrl?: string) =>
     api.post<QuoteShareState>(`${BASE}/${id}/share`, { pdfUrl }).then((r) => r.data),
+  /** Log one send of the customer link on the lead/project timeline (best effort). */
+  logShare: (id: number, channel: "COPY" | "WHATSAPP" | "SMS" | "EMAIL" | "NATIVE", invoiceId?: number) =>
+    api.post(`${BASE}/${id}/share/log`, { channel, invoiceId }).then(() => undefined),
+  /** Current state of the customer link (token may be empty when it was never made). */
+  getShare: (id: number) => api.get<QuoteShareState>(`${BASE}/${id}/share`).then((r) => r.data),
   regenerateShare: (id: number) => api.post<QuoteShareState>(`${BASE}/${id}/share/regenerate`).then((r) => r.data),
   setShareEnabled: (id: number, enabled: boolean) =>
     api.put<QuoteShareState>(`${BASE}/${id}/share`, { enabled }).then((r) => r.data),

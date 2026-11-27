@@ -145,4 +145,15 @@ public class Invoice extends BaseEntity {
     /** The PDF snapshot customers open from the quotation link. */
     @Column(name = "share_pdf_url", length = 1000)
     private String sharePdfUrl;
+
+    /** Unguessable token behind the customer's no-login invoice link (/invoice/{token}); made on first share. */
+    @Column(name = "share_token", unique = true, length = 64)
+    private String shareToken;
+
+    /** When false, the invoice link shows "not available" even if the token is known. */
+    @Column(name = "share_enabled", nullable = false)
+    private Boolean shareEnabled = true;
+
+    @Column(name = "shared_at")
+    private LocalDateTime sharedAt;
 }

@@ -44,6 +44,15 @@ export const financeApi = {
     api.post<Invoice>(`${BASE}/invoices/${id}/cancel${qs({ reason })}`).then((r) => r.data),
   deleteInvoice: (id: number, remark: string) =>
     api.delete(`${BASE}/invoices/${id}${qs({ remark })}`).then((r) => r.data),
+  /** Customer invoice link (/invoice/{token}): made on first share, then reused; can be turned off or replaced. */
+  getInvoiceShare: (id: number) => api.get<InvoiceShareState>(`${BASE}/invoices/${id}/share`).then((r) => r.data),
+  shareInvoice: (id: number) => api.post<InvoiceShareState>(`${BASE}/invoices/${id}/share`).then((r) => r.data),
+  regenerateInvoiceShare: (id: number) =>
+    api.post<InvoiceShareState>(`${BASE}/invoices/${id}/share/regenerate`).then((r) => r.data),
+  setInvoiceShareEnabled: (id: number, enabled: boolean) =>
+    api.put<InvoiceShareState>(`${BASE}/invoices/${id}/share`, { enabled }).then((r) => r.data),
+  logInvoiceShare: (id: number, channel: "COPY" | "WHATSAPP" | "SMS" | "EMAIL" | "NATIVE") =>
+    api.post(`${BASE}/invoices/${id}/share/log`, { channel }).then(() => undefined),
   setQuoteShare: (id: number, enabled: boolean, pdfUrl?: string) =>
     api.put<Invoice>(`${BASE}/invoices/${id}/quote-share`, { enabled, pdfUrl }).then((r) => r.data),
   markInvoicePaid: (id: number, splits: { method: string; amount: number; referenceNumber?: string }[]) =>
@@ -182,3 +191,9 @@ export const financeApi = {
 };
 
 export default financeApi;
+
+export interface InvoiceShareState {
+  shareToken: string | null;
+  shareEnabled: boolean;
+  sharedAt?: string | null;
+}

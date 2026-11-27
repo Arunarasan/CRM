@@ -78,6 +78,9 @@ export interface Invoice {
   /** Shown on the customer's quotation link with its PDF snapshot. */
   shareOnQuote?: boolean;
   sharePdfUrl?: string | null;
+  /** Customer invoice link (/invoice/{token}); null until first shared. */
+  shareToken?: string | null;
+  shareEnabled?: boolean;
   balanceDue: number;
   retentionPercent?: number;
   retentionAmount: number;

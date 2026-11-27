@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Copy, FileText, Loader2, MessageCircle, Share2 } from 'lucide-react';
+import { Copy, FileText, Loader2, MessageCircle, MessageSquareText, Share2 } from 'lucide-react';
 import api from '@/lib/api';
 import { toast } from '@/components/ui/toast';
 import { quoteLink } from '@/pages/leads/quote/ShareQuoteDialog';
@@ -12,7 +12,7 @@ interface LinkInfo {
 export default function ShareQuotationCard({ taskId }: { taskId: number }) {
   const [busy, setBusy] = useState(false);
 
-  const run = async (how: 'wa' | 'share' | 'copy') => {
+  const run = async (how: 'wa' | 'sms' | 'share' | 'copy') => {
     setBusy(true);
     try {
       const info = (await api.post<LinkInfo>(`/employee-portal/tasks/${taskId}/quotation-link`)).data;
@@ -27,6 +27,10 @@ export default function ShareQuotationCard({ taskId }: { taskId: number }) {
       if (how === 'copy') {
         await navigator.clipboard.writeText(link);
         toast.success('Quotation link copied');
+      } else if (how === 'sms') {
+        const d = (info.customerPhone || '').replace(/\D/g, '').replace(/^0+/, '');
+        const num = d.length === 10 ? `91${d}` : d;
+        window.location.href = `sms:${num ? `+${num}` : ''}?body=${encodeURIComponent(text)}`;
       } else if (how === 'share' && navigator.share) {
         await navigator.share({ title: 'Quotation', text });
       } else {
@@ -50,6 +54,7 @@ export default function ShareQuotationCard({ taskId }: { taskId: number }) {
       </div>
       <div className="flex gap-2">
         <button disabled={busy} onClick={() => run('wa')} className={btn}><MessageCircle className="h-4 w-4" /> WhatsApp</button>
+        <button disabled={busy} onClick={() => run('sms')} className={btn}><MessageSquareText className="h-4 w-4" /> SMS</button>
         <button disabled={busy} onClick={() => run('share')} className={btn}><Share2 className="h-4 w-4" /> Share</button>
         <button disabled={busy} onClick={() => run('copy')} className={btn}><Copy className="h-4 w-4" /> Copy</button>
       </div>

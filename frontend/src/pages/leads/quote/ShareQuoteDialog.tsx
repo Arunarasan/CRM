@@ -8,6 +8,7 @@ import { toast } from "@/components/ui/toast";
 import { quotationApi, type QuoteShareState } from "@/api/quotationApi";
 import type { Quotation } from "@/types/quotation";
 import type { CompanyProfile } from "@/lib/companyProfile";
+import LinkShareOptions, { type ShareChannel } from "@/components/share/LinkShareOptions";
 
 /**
  * "Share Quote": the quotation's PDF + its customer link (/q/{token} — opens only this quotation,
@@ -75,6 +76,18 @@ export function buildShareMessage(p: PreparedShare, link: string) {
   return lines.join("\n");
 }
 
+/** Short link-only message: quote number, amount and the link (for WhatsApp / SMS / email / share sheet). */
+export function buildLinkMessage(q: Quotation, link: string, company?: string) {
+  const who = customerOf(q).name;
+  return [
+    who ? `Dear ${who},` : "Dear Customer,",
+    "",
+    `Your quotation *${q.quotationNumber}* for *${inr(q.grandTotal)}* is ready. View it and accept online here:`,
+    link,
+    ...(company ? ["", `— ${company}`] : []),
+  ].join("\n");
+}
+
 export default function ShareQuoteDialog({ prepared, onClose }: {
   prepared: PreparedShare | null;
   onClose: () => void;
@@ -111,6 +124,7 @@ export default function ShareQuoteDialog({ prepared, onClose }: {
   const shareWithPdf = async () => {
     try {
       await navigator.share({ files: [prepared.pdf], text: message, title: `Quotation ${q.quotationNumber}` });
+      logShare("NATIVE");
     } catch (e: any) {
       if (e?.name !== "AbortError") toast.error("Could not open sharing — use WhatsApp or Download PDF instead.");
     }
@@ -120,17 +134,24 @@ export default function ShareQuoteDialog({ prepared, onClose }: {
     if (!canShareFile) downloadPdf();
     const to = waNumber(phone);
     window.open(`https://wa.me/${to}?text=${encodeURIComponent(message)}`, "_blank", "noopener");
+    logShare("WHATSAPP");
     if (!canShareFile) toast.success("PDF downloaded — drag it into the WhatsApp chat with the message");
   };
 
   const mail = () => {
     downloadPdf();
     window.location.href = `mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent(`Quotation ${q.quotationNumber} — ${prepared.company.name || ""}`.trim())}&body=${encodeURIComponent(message.replace(/\*/g, ""))}`;
+    logShare("EMAIL");
+  };
+
+  const logShare = (channel: ShareChannel) => {
+    quotationApi.logShare(q.id as number, channel).catch(() => { /* logging is best effort */ });
   };
 
   const copyLink = async () => {
     try {
       await navigator.clipboard.writeText(link);
+      logShare("COPY");
       setCopied(true);
       setTimeout(() => setCopied(false), 1500);
     } catch { toast.error("Could not copy — select the link and copy it."); }
@@ -200,6 +221,15 @@ export default function ShareQuoteDialog({ prepared, onClose }: {
               <a href={link} target="_blank" rel="noopener noreferrer" aria-label="Open link"><ExternalLink className="h-4 w-4" /></a>
             </Button>
           </div>
+          {share.shareEnabled && share.shareToken && (
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
+              <span className="text-xs text-muted-foreground">Send just the link:</span>
+              <LinkShareOptions link={link} showCopy={false} phone={phone} email={email}
+                message={buildLinkMessage(q, link, prepared.company.name)}
+                subject={`Quotation ${q.quotationNumber}${prepared.company.name ? ` — ${prepared.company.name}` : ""}`}
+                onShared={logShare} />
+            </div>
+          )}
         </div>
 
         {/* Message */}
