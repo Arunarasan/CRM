@@ -52,6 +52,7 @@ public class LeadService {
 
     @Autowired private LeadRepository leadRepository;
     @Autowired private TeamSummaryService teamSummaryService;
+    @Autowired private TimelineService timelineService;
     @Autowired private org.springframework.context.ApplicationEventPublisher eventPublisher;
     @Autowired private CustomerRepository customerRepository;
     @Autowired private ProjectRepository projectRepository;
@@ -118,6 +119,11 @@ public class LeadService {
         Page<Lead> result = leadRepository.findAll(spec, pageRequest);
         fillJourneyStages(result.getContent());
         teamSummaryService.attachToLeads(result.getContent());
+        if (!result.getContent().isEmpty()) {
+            Map<Long, Map<String, Object>> latest = timelineService.latestForLeads(
+                    result.getContent().stream().map(Lead::getId).toList());
+            result.getContent().forEach(l -> l.setLastActivity(latest.get(l.getId())));
+        }
         return result;
     }
 

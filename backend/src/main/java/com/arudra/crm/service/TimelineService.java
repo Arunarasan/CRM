@@ -218,6 +218,33 @@ public class TimelineService {
         return query("WHERE t.project_id = ? OR (t.lead_id = ? AND t.project_id IS NULL)", projectId, leadId);
     }
 
+    /**
+     * Each lead's newest timeline event, for the Leads list — one query for the whole page.
+     * Returns leadId → {at, title, category, actorName}; leads with no events are absent.
+     */
+    public Map<Long, Map<String, Object>> latestForLeads(java.util.Collection<Long> leadIds) {
+        Map<Long, Map<String, Object>> out = new java.util.HashMap<>();
+        if (leadIds == null || leadIds.isEmpty()) return out;
+        String in = String.join(",", java.util.Collections.nCopies(leadIds.size(), "?"));
+        try {
+            jdbc.query("SELECT lead_id, occurred_at, title, category, actor_name FROM ("
+                    + " SELECT t.lead_id, t.occurred_at, t.title, t.category, t.actor_name,"
+                    + " ROW_NUMBER() OVER (PARTITION BY t.lead_id ORDER BY t.occurred_at DESC, t.id DESC) AS rn"
+                    + " FROM timeline_events t WHERE t.lead_id IN (" + in + ")) x WHERE x.rn = 1", rs -> {
+                Map<String, Object> m = new LinkedHashMap<>();
+                Timestamp at = rs.getTimestamp("occurred_at");
+                m.put("at", at == null ? null : at.toLocalDateTime().toString());
+                m.put("title", rs.getString("title"));
+                m.put("category", rs.getString("category"));
+                m.put("actorName", rs.getString("actor_name"));
+                out.put(rs.getLong("lead_id"), m);
+            }, leadIds.toArray());
+        } catch (Exception ex) {
+            LOG.warn("Latest lead activity not loaded: {}", ex.getMessage());   // the list still loads
+        }
+        return out;
+    }
+
     private List<Map<String, Object>> query(String where, Object... args) {
         List<Map<String, Object>> out = new ArrayList<>();
         jdbc.query("SELECT t.id, t.lead_id, t.project_id, t.category, t.action, t.title, t.detail, t.ref_label, "

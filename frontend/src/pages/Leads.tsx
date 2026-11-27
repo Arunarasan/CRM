@@ -14,6 +14,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import ResponsiveList, { type Column } from "@/components/ui/responsive-list";
 import FilterSheet from "@/components/ui/filter-sheet";
 import TeamAvatars from "@/components/ui/team-avatars";
+import LastActivity from "@/components/timeline/LastActivity";
 import { useHoverInfo, InfoRow } from "@/components/ui/hover-info";
 import api from "@/lib/api";
 import { leadApi } from "./leads/leadApi";
@@ -416,6 +417,7 @@ export default function Leads() {
       ),
     },
     { key: "team", header: "Team", cell: (l) => <TeamAvatars team={l.team} emptyLabel="Unassigned" /> },
+    { key: "activity", header: "Current Activity", cell: (l) => <LastActivity leadId={l.id} activity={l.lastActivity} /> },
     {
       key: "next", header: "Next Follow-up", cellClassName: "whitespace-nowrap text-sm", cell: (l) => {
         const t = followUpTone(l.nextFollowUpDate, l.nextFollowUpTime);
@@ -735,6 +737,7 @@ export default function Leads() {
                       {l.leadSource && <span className="text-xs text-muted-foreground">{l.leadSource}</span>}
                       {l.leadOwner?.name && <span className="text-xs text-muted-foreground">· by {l.leadOwner.name}</span>}
                     </div>
+                    <LastActivity leadId={l.id} activity={l.lastActivity} compact />
                     <div className="flex items-center justify-between text-xs">
                       <span className="flex items-center gap-1.5 text-muted-foreground">
                         {l.team?.length ? (

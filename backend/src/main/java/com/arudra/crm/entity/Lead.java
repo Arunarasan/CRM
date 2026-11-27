@@ -376,6 +376,10 @@ public class Lead extends BaseEntity {
     @Transient
     private Boolean quoteApproved;
 
+    /** Leads list only: newest timeline event — {at, title, category, actorName}, or null when none. */
+    @Transient
+    private java.util.Map<String, Object> lastActivity;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "converted_customer_id")
     @JsonIgnoreProperties({"hibernateLazyInitializer", "handler", "assignedEmployee", "tags"})

@@ -308,6 +308,8 @@ export interface Lead {
   journeyStage?: JourneyStage;
   /** In Quote Building with an approved quote — not converted to a project yet. */
   quoteApproved?: boolean;
+  /** List only: the newest timeline event — shown as "Current Activity". */
+  lastActivity?: { at?: string | null; title?: string | null; category?: string | null; actorName?: string | null } | null;
   convertedToCustomer?: { id: number; name?: string };
   convertedToProject?: { id: number; projectName?: string };
   convertedDate?: string;

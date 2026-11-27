@@ -22,8 +22,8 @@ export interface TimelineEvent {
   occurredAt: string;
 }
 
-type Cat = { label: string; icon: typeof History; dot: string };
-const CATS: Record<string, Cat> = {
+export type TimelineCat = { label: string; icon: typeof History; dot: string };
+export const TIMELINE_CATS: Record<string, TimelineCat> = {
   PAYMENT: { label: "Payments", icon: IndianRupee, dot: "bg-emerald-100 text-emerald-700" },
   BILLING: { label: "Billing", icon: Receipt, dot: "bg-emerald-50 text-emerald-700" },
   DOCUMENT: { label: "Documents", icon: FileText, dot: "bg-sky-100 text-sky-700" },
@@ -103,7 +103,7 @@ export default function UnifiedTimeline({ leadId, projectId, className = "" }: {
         <div className="flex gap-1.5 overflow-x-auto px-4 py-2.5 [scrollbar-width:none]">
           <Chip active={filter === null} onClick={() => setFilter(null)} label="All" count={events.length} />
           {FILTER_ORDER.filter((k) => counts[k]).map((k) => (
-            <Chip key={k} active={filter === k} onClick={() => setFilter(filter === k ? null : k)} label={CATS[k]?.label || k} count={counts[k]} />
+            <Chip key={k} active={filter === k} onClick={() => setFilter(filter === k ? null : k)} label={TIMELINE_CATS[k]?.label || k} count={counts[k]} />
           ))}
         </div>
       )}
@@ -125,7 +125,7 @@ export default function UnifiedTimeline({ leadId, projectId, className = "" }: {
               <div className="mb-1.5 py-1 text-[11px] font-bold uppercase tracking-wide text-slate-400">{g.day}</div>
               <ol className="relative space-y-1 before:absolute before:bottom-3 before:left-[15px] before:top-3 before:w-px before:bg-slate-100">
                 {g.items.map((e) => {
-                  const cat = CATS[e.category] || CATS.LEAD;
+                  const cat = TIMELINE_CATS[e.category] || TIMELINE_CATS.LEAD;
                   const Icon = cat.icon;
                   const when = e.occurredAt ? format(new Date(e.occurredAt), "h:mm a") : "";
                   return (
