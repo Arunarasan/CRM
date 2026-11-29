@@ -16,6 +16,7 @@ import ProjectPaymentsTab from "@/pages/projectFinance/ProjectPaymentsTab";
 import CommercialSummary from "@/pages/projectFinance/CommercialSummary";
 import BulkWorkUpdateDialog from "@/pages/projectCommandCenter/BulkWorkUpdateDialog";
 import CompleteProjectDialog from "@/pages/projectCommandCenter/CompleteProjectDialog";
+import ReopenProjectDialog from "@/pages/projectCommandCenter/ReopenProjectDialog";
 import SettleProjectDialog, { canSettleProjects } from "@/pages/projectCommandCenter/SettleProjectDialog";
 import DeleteWithRemarkDialog from "@/components/DeleteWithRemarkDialog";
 import CancelProjectDialog, { CancelledBanner } from "@/pages/projectCommandCenter/CancelProjectDialog";
@@ -707,6 +708,8 @@ export default function ProjectCommandCenter() {
   const [cancelMode, setCancelMode] = useState<null | 'cancel' | 'refund'>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [statusOpen, setStatusOpen] = useState(false);
+  // Completed project needs works that weren't in the quote → reopen it (Admin).
+  const [reopenOpen, setReopenOpen] = useState(false);
   // Edit the originating lead (same form as the lead page); loaded on demand.
   const [leadEdit, setLeadEdit] = useState<{ lead: Lead; users: UserSummary[] } | null>(null);
   const openLeadEdit = async () => {
@@ -739,6 +742,7 @@ export default function ProjectCommandCenter() {
 
   const { project, stages, dailyLogs, qualityChecks, issues, risks, documents } = data;
   const isClosed = ['COMPLETED', 'CANCELLED', 'CLOSED'].includes(project.status);
+  const canReopen = isAdmin && ['COMPLETED', 'CLOSED'].includes(project.status);
   const summary: ProjectHeaderSummary = data.summary || {};
   // Estimate budget is taken from the approved BOQ's grand total (falls back to the linked BOQ
   // revision, then the manual budget/estimate). Amount spent comes from live project expenses.
@@ -916,6 +920,9 @@ export default function ProjectCommandCenter() {
                       {!isClosed && (
                         <DropdownMenuItem onSelect={handleCompleteProject}><CheckCircle2 className="w-4 h-4 mr-2"/> Mark Completed</DropdownMenuItem>
                       )}
+                      {canReopen && (
+                        <DropdownMenuItem onSelect={() => setReopenOpen(true)}><RotateCcw className="w-4 h-4 mr-2"/> Reopen for additional work</DropdownMenuItem>
+                      )}
                       {project.status !== 'CANCELLED' && canSettleProjects() && (
                         <DropdownMenuItem onSelect={() => setSettleOpen(true)}><HandCoins className="w-4 h-4 mr-2"/> Settle &amp; complete</DropdownMenuItem>
                       )}
@@ -975,6 +982,12 @@ export default function ProjectCommandCenter() {
                 <Button variant="outline" title="Edit Project" className="h-11 shrink-0 rounded-xl border-slate-200 bg-white px-3.5 @lg:px-4 @2xl:px-3.5 @4xl:px-4 text-slate-700 font-semibold transition hover:-translate-y-px hover:shadow-sm" onClick={() => { setActiveTab('info'); startEdit('overview'); }}>
                   <Pencil className="w-4 h-4 @lg:mr-2" /> <span className="hidden @lg:inline @2xl:hidden @4xl:inline">Edit Project</span>
                 </Button>
+                {canReopen && (
+                  <Button variant="outline" onClick={() => setReopenOpen(true)} title="Add works that weren't in the quote"
+                    className="h-11 flex-1 @2xl:flex-none whitespace-nowrap rounded-xl border-emerald-200 bg-white px-4 font-semibold text-emerald-800 hover:bg-emerald-50">
+                    <RotateCcw className="w-4 h-4 mr-2"/> Reopen for more work
+                  </Button>
+                )}
                 {!isClosed && (
                   <Button onClick={handleCompleteProject} className="h-11 flex-1 @2xl:flex-none whitespace-nowrap rounded-xl bg-emerald-800 hover:bg-emerald-900 px-5 font-semibold text-white shadow-[0_4px_14px_-4px_rgba(0,53,34,0.45)] transition hover:-translate-y-px">
                     <CheckCircle2 className="w-4 h-4 mr-2"/> Mark Completed
@@ -2187,6 +2200,9 @@ export default function ProjectCommandCenter() {
 
             <CompleteProjectDialog projectId={projectId} open={completeOpen} onClose={() => setCompleteOpen(false)}
               onCompleted={async () => { await fetchProjectData(); fetchCore(); }} />
+
+            <ReopenProjectDialog projectId={projectId} open={reopenOpen} onClose={() => setReopenOpen(false)}
+              onReopened={async (sheetOpened) => { await fetchProjectData(); fetchCore(); if (sheetOpened) { setQuoteOpen(true); setActiveTab('quote'); } }} />
 
             <TabsContent value="media" className="mt-0 h-full outline-none">
               <DocumentsTab projectId={projectId} onChanged={fetchCore} />

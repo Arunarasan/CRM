@@ -285,6 +285,24 @@ public class ProjectController {
                 req.notes, req.photoUrls, req.force, currentUserService.getCurrentUser()));
     }
 
+    @Autowired
+    private com.arudra.crm.service.ProjectCloseoutService projectCloseoutService;
+
+    /** Complete dialog data: work %, contract / paid / pending, and what this user may do with the balance. */
+    @GetMapping("/{id}/closeout")
+    @PreAuthorize(APPROVE)
+    public ResponseEntity<java.util.Map<String, Object>> closeoutPreview(@PathVariable Long id) {
+        return ResponseEntity.ok(projectCloseoutService.preview(id));
+    }
+
+    /** Mark Completed with close-out: finish open work, collect money, balance later or as discount, hand over. */
+    @PostMapping("/{id}/closeout")
+    @PreAuthorize(APPROVE)
+    public ResponseEntity<java.util.Map<String, Object>> closeout(@PathVariable Long id,
+                                                                  @RequestBody com.arudra.crm.service.ProjectCloseoutService.Request req) {
+        return ResponseEntity.ok(projectCloseoutService.complete(id, req, currentUserService.getCurrentUser()));
+    }
+
     private static final String SETTLE = "hasAuthority('ROLE_ADMIN')";
 
     @Autowired

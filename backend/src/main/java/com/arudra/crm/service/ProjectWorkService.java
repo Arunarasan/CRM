@@ -92,6 +92,12 @@ public class ProjectWorkService {
                 && ProjectService.EXECUTION_TEMPLATE_CODE.equals(t.getTaskTemplate().getCode());
     }
 
+    /** True when the project has at least one active installation category. */
+    public boolean hasActiveInstallation(Long projectId) {
+        return projectId != null && installCategoryRepository.findByProjectIdAndIsDeletedFalseOrderBySortOrderAscIdAsc(projectId)
+                .stream().anyMatch(ic -> Boolean.TRUE.equals(ic.getActive()));
+    }
+
     /** True once the project tracks work by product lines (new-style projects). */
     public boolean hasWorkLines(Long projectId) {
         return projectId != null && lineRepository.existsByProjectIdAndIsDeletedFalse(projectId);
@@ -938,6 +944,70 @@ public class ProjectWorkService {
         logEvent(ic.getProjectId(), null, null, ic.getId(), "INSTALL", "PERCENT", ic.getManualPercent(), ic.getCategory(), null, user);
         recompute(ic.getProjectId());
         return getBoard(ic.getProjectId());
+    }
+
+    /**
+     * Completion close-out: the team confirmed the work is done, so every open step is finished in one go.
+     * {@code execution}: product steps → 100% (delivery → At site). Material steps that follow a purchase
+     * order are left to the PO (counted in "skipped"). {@code installation}: every checklist step ticked and
+     * each active category set to 100%. Returns {stepsCompleted, installStepsTicked, skipped}.
+     */
+    @Transactional
+    public Map<String, Object> completeAllWork(Long projectId, boolean execution, boolean installation, User user) {
+        int steps = 0, ticked = 0, skipped = 0;
+        if (execution) {
+            Map<Long, PoStatus> po = poByProduct(projectId);
+            for (ProjectWorkLine l : lineRepository.findByProjectIdAndIsDeletedFalseOrderBySortOrderAscIdAsc(projectId)) {
+                if (!Boolean.TRUE.equals(l.getActive())) continue;
+                for (ProjectWorkLineStep s : stepRepository.findByWorkLineIdInAndIsDeletedFalseOrderBySortOrderAscIdAsc(List.of(l.getId()))) {
+                    if (MATERIAL.equals(s.getStepType()) && l.getProductId() != null && po.containsKey(l.getProductId())) {
+                        if (po.get(l.getProductId()).percent() < 100) skipped++;
+                        continue;
+                    }
+                    if (DELIVERY.equals(s.getStepType())) {
+                        if ("AT_SITE".equalsIgnoreCase(s.getDeliveryStage())) continue;
+                        s.setDeliveryStage("AT_SITE");
+                        s.setPercent(100);
+                    } else {
+                        if (clamp(s.getPercent()) >= 100) continue;
+                        s.setPercent(100);
+                    }
+                    s.setStatus("DONE");
+                    s.setDoneAt(LocalDateTime.now());
+                    s.setUpdatedByName(user != null ? user.getName() : null);
+                    stepRepository.save(s);
+                    steps++;
+                }
+            }
+        }
+        if (installation) {
+            for (ProjectInstallCategory ic : installCategoryRepository.findByProjectIdAndIsDeletedFalseOrderBySortOrderAscIdAsc(projectId)) {
+                if (!Boolean.TRUE.equals(ic.getActive())) continue;
+                for (ProjectInstallStep st : installStepRepository.findByInstallCategoryIdInAndIsDeletedFalseOrderBySortOrderAscIdAsc(List.of(ic.getId()))) {
+                    if (Boolean.TRUE.equals(st.getDone())) continue;
+                    st.setDone(true);
+                    st.setDoneByName(user != null ? user.getName() : null);
+                    st.setDoneAt(LocalDateTime.now());
+                    installStepRepository.save(st);
+                    ticked++;
+                }
+                if (ic.getManualPercent() == null || ic.getManualPercent() < 100) {
+                    ic.setManualPercent(100);
+                    installCategoryRepository.save(ic);
+                }
+            }
+        }
+        if (steps > 0 || ticked > 0) {
+            logEvent(projectId, null, null, null, execution ? "EXECUTION" : "INSTALL", "COMPLETED_AT_HANDOVER", 100,
+                    "Marked done at project completion" + (steps > 0 ? " · " + steps + " step(s)" : "")
+                            + (ticked > 0 ? " · " + ticked + " installation check(s)" : ""), null, user);
+        }
+        recompute(projectId);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("stepsCompleted", steps);
+        out.put("installStepsTicked", ticked);
+        out.put("skipped", skipped);
+        return out;
     }
 
     // ------------------------------------------------------------------ daily logs

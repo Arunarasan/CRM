@@ -6,6 +6,7 @@ import {
   FileText, History, Image as ImageIcon, Info, Layers, Loader2, Lock, Pencil, RotateCcw,
   Save, Send, Share2, Users, Wand2, XCircle,
 } from "lucide-react";
+import ReopenProjectDialog from "@/pages/projectCommandCenter/ReopenProjectDialog";
 import { Button } from "@/components/ui/button";
 import { BaseInput } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -92,6 +93,7 @@ export default function QuoteWorkspace({ leadId, projectId, onChanged, fieldMode
   const [convertCfg, setConvertCfg] = useState<{ advanceAmount: string; advanceMethod: string } | null>(null);
   const [projectQuote, setProjectQuote] = useState<ProjectQuoteStatus | null>(null);
   const [changeResult, setChangeResult] = useState<ProjectChangeResult | null>(null);
+  const [reopenOpen, setReopenOpen] = useState(false);
   // Seen from the lead: the lead's project made from an earlier quote — a newly approved quote updates it.
   const [leadProject, setLeadProject] = useState<LeadProjectStatus | null>(null);
   const [applyOpen, setApplyOpen] = useState(false);
@@ -593,6 +595,12 @@ export default function QuoteWorkspace({ leadId, projectId, onChanged, fieldMode
                     <Pencil className="h-4 w-4 mr-2" /> Make changes
                   </Button>
                 )}
+                {canPrice && canChangeProject && projectQuote?.canReopen && (
+                  <Button size="sm" variant="outline" className="bg-background" onClick={() => setReopenOpen(true)}
+                    title="Project is completed — reopen it to add works that weren't in the quote">
+                    <RotateCcw className="h-4 w-4 mr-2" /> Reopen for additional work
+                  </Button>
+                )}
               </div>
             ) : changeInProgress && (
               <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 flex flex-wrap sm:flex-nowrap items-start gap-2">
@@ -601,6 +609,7 @@ export default function QuoteWorkspace({ leadId, projectId, onChanged, fieldMode
                   <span className="font-semibold">Change in progress — not yet approved by the customer.</span>{" "}
                   The project keeps running on {projectQuote?.quotationNumber} ({inr(projectQuote?.contractValue)}) until you press
                   "Customer approved change". Work already started on site can't be removed — change its quantity instead.
+                  {projectQuote?.reworked && <> This project was reopened after handover — any increase is billed on a new "Additional works" invoice.</>}
                 </span>
                 {canChangeProject && (
                   <Button size="sm" variant="outline" className="bg-background shrink-0" disabled={!!busy} onClick={discardProjectChange}
@@ -731,6 +740,11 @@ export default function QuoteWorkspace({ leadId, projectId, onChanged, fieldMode
         </DialogContent>
       </Dialog>
 
+      {projectId != null && (
+        <ReopenProjectDialog projectId={projectId} open={reopenOpen} onClose={() => setReopenOpen(false)}
+          onReopened={refreshAll} />
+      )}
+
       {/* ---- What the change did ---- */}
       <Dialog open={!!changeResult} onOpenChange={(o) => !o && setChangeResult(null)}>
         <DialogContent className="max-w-md">
@@ -741,6 +755,14 @@ export default function QuoteWorkspace({ leadId, projectId, onChanged, fieldMode
               <Row label="Contract value" value={`${inr(changeResult.oldTotal)} → ${inr(changeResult.newTotal)}`} strong />
               <Row label="Items" value={`${changeResult.itemsAdded} added · ${changeResult.itemsRemoved} removed · ${changeResult.itemsChanged} changed`} />
               {changeResult.milestonesRescaled > 0 && <Row label="Payment milestones re-worked" value={String(changeResult.milestonesRescaled)} />}
+              {!!changeResult.additionalWorksAmount && (
+                <p className="rounded-md border border-emerald-300 bg-emerald-50 p-2 text-xs text-emerald-900">
+                  Additional works {inr(changeResult.additionalWorksAmount)}{' '}
+                  {changeResult.additionalWorksInvoiceNumber
+                    ? <>billed on invoice <span className="font-semibold">{changeResult.additionalWorksInvoiceNumber}</span> — collect it from Payments.</>
+                    : <>added to the payment plan; the invoice couldn't be raised ({changeResult.additionalWorksInvoiceError || 'unknown error'}) — raise it from Payments.</>}
+                </p>
+              )}
               {changeResult.supplyFlagged > 0 && (
                 <p className="rounded-md border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900">
                   {changeResult.supplyFlagged} material(s) were removed from the quote but already bought — see Supply & Install.

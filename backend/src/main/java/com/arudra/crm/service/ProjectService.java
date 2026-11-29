@@ -864,9 +864,9 @@ public class ProjectService {
             project.setCancelledBy(null);
             project.setCancellationReason(null);
         }
-        if ("COMPLETED".equals(old) || "CLOSED".equals(old)) {
-            if (!"COMPLETED".equals(target)) project.setActualCompletionDate(null);
-        }
+        // Leaving Completed keeps the first completion date: warranty and the completion incentive were
+        // based on it, and completing again after a rework must not move or repeat them.
+        boolean completedBefore = project.getActualCompletionDate() != null;
         if ("COMPLETED".equals(target) && project.getActualCompletionDate() == null) {
             project.setActualCompletionDate(java.time.LocalDate.now());
         }
@@ -878,7 +878,7 @@ public class ProjectService {
         log.setRole("Admin");
         log.setDescription("Status changed " + old + " → " + target + ". Remark: " + remarks.trim());
         activityLogRepository.save(log);
-        if ("COMPLETED".equals(target)) payrollService.notifyProjectIncentive(saved);
+        if ("COMPLETED".equals(target) && !completedBefore) payrollService.notifyProjectIncentive(saved);
         return saved;
     }
 
@@ -1019,13 +1019,14 @@ public class ProjectService {
                         + ". Resolve these or override to force completion.");
             }
         }
+        boolean completedBefore = project.getActualCompletionDate() != null;
         project.setStatus("COMPLETED");
         project.setProgress(100);
-        project.setActualCompletionDate(java.time.LocalDate.now());
+        if (!completedBefore) project.setActualCompletionDate(java.time.LocalDate.now());
         project.setCompletionCertificateBase64(certificateBase64);
         closeOpenProjectTasks(projectId);
         Project done = projectRepository.save(project);
-        payrollService.notifyProjectIncentive(done);
+        if (!completedBefore) payrollService.notifyProjectIncentive(done);
         return done;
     }
 
@@ -1052,16 +1053,19 @@ public class ProjectService {
             }
         }
         java.time.LocalDate today = java.time.LocalDate.now();
+        // A reworked project (reopened after handover) keeps its first completion date — warranty and the
+        // completion incentive stay with the original handover; only the handover date moves.
+        boolean rework = project.getActualCompletionDate() != null || project.getHandoverDate() != null;
         project.setStatus("COMPLETED");
         project.setProgress(100);
-        project.setActualCompletionDate(today);
+        if (project.getActualCompletionDate() == null) project.setActualCompletionDate(today);
         project.setHandoverDate(today);
         String trimmed = notes == null ? "" : notes.trim();
         String summary = "Client approved · All products delivered" + (trimmed.isEmpty() ? "" : " — " + trimmed);
         project.setHandoverNotes(summary.length() > 500 ? summary.substring(0, 500) : summary);
         closeOpenProjectTasks(projectId);
         Project saved = projectRepository.save(project);
-        payrollService.notifyProjectIncentive(saved);
+        if (!rework) payrollService.notifyProjectIncentive(saved);
 
         int photos = 0;
         if (photoUrls != null) {
@@ -1082,7 +1086,8 @@ public class ProjectService {
         log.setProject(saved);
         log.setUser(user);
         log.setRole("System");
-        log.setDescription("Project completed & handed over — client approved, all products delivered"
+        log.setDescription((rework ? "Additional work completed & handed over again" : "Project completed & handed over")
+                + " — client approved, all products delivered"
                 + (photos > 0 ? ", " + photos + " handover photo" + (photos == 1 ? "" : "s") : "")
                 + (force ? " (readiness checklist overridden)" : ""));
         activityLogRepository.save(log);
@@ -1659,6 +1664,25 @@ public class ProjectService {
     // Incremental — each mutation recomputes only the affected room, its phase and the project.
     // =====================================================================
 
+    /** Completion close-out for BOQ-tracked projects: every open work item is finished (100%, locked). */
+    @Transactional
+    public int completeAllRoomItems(Long projectId) {
+        java.util.Set<ProjectRoom> rooms = new java.util.LinkedHashSet<>();
+        int n = 0;
+        for (ProjectRoomItem item : roomItemRepository.findByRoomPhaseProjectId(projectId)) {
+            String st = item.getStatus() == null ? "" : item.getStatus().toUpperCase();
+            if ("CANCELLED".equals(st) || "COMPLETED".equals(st)) continue;
+            Integer old = item.getProgress();
+            item.setProgress(100);
+            normalizeItemLifecycle(item, old, st);
+            roomItemRepository.save(item);
+            if (item.getRoom() != null) rooms.add(item.getRoom());
+            n++;
+        }
+        rooms.forEach(this::recalcRoom);
+        return n;
+    }
+
     private void recalcRoom(ProjectRoom room) {
         if (room == null) return;
         List<ProjectRoomItem> items = roomItemRepository.findByRoomIdOrderByIdAsc(room.getId());
@@ -1715,6 +1739,13 @@ public class ProjectService {
                     "Phase " + phase.getName() + " is fully completed");
         }
         recalcProject(phase.getProject());
+    }
+
+    /** Re-derives the project's work % from its work lines (new projects) or its phases (older ones). */
+    @Transactional
+    public void refreshProgress(Long projectId) {
+        if (projectWorkService.hasWorkLines(projectId)) projectWorkService.recompute(projectId);
+        else recalcProject(getProjectById(projectId));
     }
 
     private void recalcProject(Project project) {

@@ -189,6 +189,10 @@ export const quoteWorkspaceApi = {
   /** Unlocks the project's own sheet for a customer change. */
   startProjectChange: (projectId: number | string) =>
     api.post<ProjectQuoteStatus>(`/quote-workspace/project/${projectId}/change`).then((r) => r.data),
+  /** Completed project needs extra work: back to running, work tasks reopened, sheet unlocked for the change. */
+  reopenProject: (projectId: number | string, reason: string) =>
+    api.post<ProjectQuoteStatus & { reopened: boolean; tasksReopened: number; sheetOpened: boolean }>(
+      `/quote-workspace/project/${projectId}/reopen`, { reason }).then((r) => r.data),
   /** Closes an open change that has no edits (refused if the sheet was changed). */
   discardProjectChange: (projectId: number | string) =>
     api.post<ProjectQuoteStatus>(`/quote-workspace/project/${projectId}/discard-change`).then((r) => r.data),
@@ -210,6 +214,10 @@ export type LeadProjectStatus = ProjectQuoteStatus & { projectName?: string; she
 export type ProjectQuoteStatus = {
   projectId: number; projectCode?: string; boqId?: number | null; quotationId?: number | null;
   quotationNumber?: string | null; contractValue?: number | null; changeOpen: boolean; canChange: boolean;
+  /** Completed — can be reopened for additional work. */
+  canReopen?: boolean;
+  /** Reopened after handover: a quote increase is billed as "Additional works". */
+  reworked?: boolean;
 };
 
 export type ProjectChangeResult = {
@@ -219,4 +227,7 @@ export type ProjectChangeResult = {
   workItemsCreated?: number; workItemsCancelled?: number;
   supplyUpdated: number; supplyFlagged: number; milestonesRescaled: number;
   collected: number; excessPaid: number;
+  /** Quote increase no milestone covered, billed on its own invoice. */
+  additionalWorksAmount?: number; additionalWorksInvoiceId?: number; additionalWorksInvoiceNumber?: string;
+  additionalWorksInvoiceError?: string;
 };

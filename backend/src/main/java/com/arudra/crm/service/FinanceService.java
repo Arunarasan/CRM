@@ -938,6 +938,43 @@ public class FinanceService {
     }
 
     /**
+     * Invoice for an "additional works" milestone added when a completed project was reworked. Its amount
+     * is a difference of quote grand totals, which already include GST, so the invoice is raised with
+     * "prices include GST" at the quote's own GST rate — the customer is billed exactly that difference.
+     */
+    @Transactional
+    public Invoice generateGstInclusiveStageInvoice(Long scheduleId, BigDecimal gstRate) {
+        PaymentSchedule schedule = scheduleRepository.findById(scheduleId)
+                .orElseThrow(() -> new RuntimeException("Payment schedule not found: " + scheduleId));
+        if (schedule.getInvoice() != null && !"CANCELLED".equals(schedule.getInvoice().getStatus())) {
+            return schedule.getInvoice();
+        }
+        Project project = schedule.getProject();
+        if (project.getCustomer() == null) {
+            throw new RuntimeException("Project has no customer to invoice");
+        }
+        Invoice invoice = new Invoice();
+        invoice.setCustomer(project.getCustomer());
+        invoice.setProject(project);
+        invoice.setQuotation(project.getQuotation());
+        invoice.setInvoiceType("PROGRESS");
+        invoice.setPaymentStage(schedule.getStage());
+        invoice.setPaymentSchedule(schedule);
+        invoice.setDate(LocalDate.now());
+        invoice.setDueDate(schedule.getDueDate() != null ? schedule.getDueDate() : LocalDate.now().plusDays(7));
+        invoice.setStatus("GENERATED");
+        invoice.setTaxInclusive(true);
+
+        InvoiceItem item = new InvoiceItem();
+        item.setDescription(schedule.getDescription() != null ? schedule.getDescription() : "Additional works");
+        item.setQuantity(1);
+        item.setUnitPrice(schedule.getAmount());
+        item.setUnitPriceIncl(schedule.getAmount());
+        item.setGstRate(gstRate == null ? BigDecimal.ZERO : gstRate);
+        return createInvoice(invoice, new ArrayList<>(List.of(item)));
+    }
+
+    /**
      * Re-derives amountPaid/balanceDue/status from confirmed payments and active notes.
      * The single source of truth for invoice payment state.
      */

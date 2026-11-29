@@ -60,6 +60,18 @@ public class QuoteWorkspaceController {
         return ResponseEntity.ok(projectChanges.discardChange(projectId, currentUserService.getCurrentUser()));
     }
 
+    /**
+     * A completed project needs work that wasn't in its quote: reopen it (back to Running, work tasks
+     * reopened, sheet unlocked for the extra works). Body: {reason}.
+     */
+    @PostMapping("/project/{projectId}/reopen")
+    @PreAuthorize(PROJECT_CHANGE)
+    public ResponseEntity<Map<String, Object>> reopenProject(@PathVariable Long projectId,
+                                                             @RequestBody(required = false) Map<String, String> body) {
+        return ResponseEntity.ok(projectChanges.reopenForRework(projectId, body == null ? null : body.get("reason"),
+                currentUserService.getCurrentUser()));
+    }
+
     /** Customer approved the change → the same project is updated to the new quote. */
     @PostMapping("/project/{projectId}/approve-change")
     @PreAuthorize(PROJECT_CHANGE)

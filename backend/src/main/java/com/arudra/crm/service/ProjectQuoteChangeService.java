@@ -44,6 +44,14 @@ public class ProjectQuoteChangeService {
     private final NotificationService notificationService;
     private final WorkPackageService workPackageService;
 
+    // Field-injected (lazy) so adding them can't create a constructor cycle with the finance / task graph.
+    @org.springframework.beans.factory.annotation.Autowired @org.springframework.context.annotation.Lazy
+    private FinanceService financeService;
+    @org.springframework.beans.factory.annotation.Autowired @org.springframework.context.annotation.Lazy
+    private TaskLifecycleService taskLifecycle;
+    @org.springframework.beans.factory.annotation.Autowired
+    private TaskAssignmentRepository taskAssignmentRepository;
+
     public ProjectQuoteChangeService(ProjectRepository projectRepository, ProjectService projectService,
                                      ProjectWorkService projectWorkService,
                                      BoqService boqService, QuoteWorkspaceService quoteWorkspaceService,
@@ -90,6 +98,9 @@ public class ProjectQuoteChangeService {
         out.put("contractValue", quote != null ? quote.getGrandTotal() : project.getBudget());
         out.put("changeOpen", boq != null && !"APPROVED".equals(boq.getStatus()));
         out.put("canChange", boq != null && quote != null && !isClosed(project));
+        String st = project.getStatus() == null ? "" : project.getStatus().toUpperCase();
+        out.put("canReopen", "COMPLETED".equals(st) || "CLOSED".equals(st));
+        out.put("reworked", project.getHandoverDate() != null && !"COMPLETED".equals(st) && !"CLOSED".equals(st));
         return out;
     }
 
@@ -165,6 +176,7 @@ public class ProjectQuoteChangeService {
         // 4. Money: unbilled milestones re-scaled to the new total; overpayment surfaced, not refunded.
         BigDecimal newTotal = nz(newQuote.getGrandTotal());
         int milestones = rescaleUnbilledMilestones(projectId, newTotal);
+        Map<String, Object> extraBill = billUncoveredAmount(project, newQuote, newTotal.subtract(oldTotal), user);
         BigDecimal collected = nz(customerPaymentRepository.sumConfirmedForProject(projectId));
         BigDecimal excessPaid = collected.subtract(newTotal).max(BigDecimal.ZERO);
 
@@ -204,6 +216,7 @@ public class ProjectQuoteChangeService {
         out.put("supplyUpdated", supply[0]);
         out.put("supplyFlagged", supply[1]);
         out.put("milestonesRescaled", milestones);
+        out.putAll(extraBill);
         out.put("collected", collected);
         out.put("excessPaid", excessPaid);
         return out;
@@ -472,6 +485,129 @@ public class ProjectQuoteChangeService {
             count++;
         }
         return count;
+    }
+
+    /**
+     * Reopens a completed project for additional work the customer wants after handover: back to RUNNING,
+     * its Execution / Installation tasks and their team are reopened, and (when it was built from a quote)
+     * the price sheet is unlocked straight away so the extra works can be added. The first completion
+     * date, handover date and photos are kept — warranty and the completion incentive stay where they were.
+     */
+    @Transactional
+    public Map<String, Object> reopenForRework(Long projectId, String reason, User user) {
+        if (reason == null || reason.isBlank()) {
+            throw new IllegalArgumentException("Please say why the project is being reopened.");
+        }
+        Project project = projectService.getProjectById(projectId);
+        String status = project.getStatus() == null ? "" : project.getStatus().toUpperCase();
+        if (!"COMPLETED".equals(status) && !"CLOSED".equals(status)) {
+            throw new IllegalStateException("Only a completed project can be reopened for additional work.");
+        }
+        // A project completed without the handover dialog still counts as handed over from here on, so a
+        // later quote change on it is billed as additional work.
+        if (project.getHandoverDate() == null) {
+            project.setHandoverDate(project.getActualCompletionDate() != null
+                    ? project.getActualCompletionDate() : java.time.LocalDate.now());
+        }
+        project.setStatus("RUNNING");
+        project.setSettlementNotified(false);
+        projectRepository.save(project);
+
+        int tasks = reopenWorkTasks(projectId);
+        log(project, user, "Project reopened for additional work (was " + status.toLowerCase() + "). Reason: " + reason.trim()
+                + (tasks > 0 ? " — " + tasks + " work task" + (tasks == 1 ? "" : "s") + " reopened." : ""));
+        if (project.getProjectManager() != null && (user == null || !project.getProjectManager().getId().equals(user.getId()))) {
+            notificationService.dispatch("Project reopened", project.getProjectCode() + " was reopened for additional work: "
+                    + reason.trim(), "PROJECT", project.getProjectManager().getId(), "/projects/" + projectId);
+        }
+
+        boolean sheetOpened = false;
+        if (project.getBoq() != null && project.getQuotation() != null) {
+            startChange(projectId, user);
+            sheetOpened = true;
+        }
+        projectService.refreshProgress(projectId);
+
+        Map<String, Object> out = new LinkedHashMap<>(status(projectId));
+        out.put("reopened", true);
+        out.put("tasksReopened", tasks);
+        out.put("sheetOpened", sheetOpened);
+        return out;
+    }
+
+    /** Execution / Installation tasks closed at completion go back to In progress, with their team. */
+    private int reopenWorkTasks(Long projectId) {
+        int n = 0;
+        for (Task t : new Task[]{projectWorkService.findExecutionTask(projectId), projectWorkService.findInstallationTask(projectId)}) {
+            if (t == null || !"COMPLETED".equals(t.getStatus())) continue;
+            t.setStatus("IN_PROGRESS");
+            t.setCompletedDate(null);
+            if (t.getProgress() != null && t.getProgress() >= 100) t.setProgress(99);
+            for (TaskAssignment a : taskAssignmentRepository.findByTaskId(t.getId())) {
+                if (!"COMPLETED".equals(a.getStatus())) continue;
+                a.setStatus("IN_PROGRESS");
+                a.setCompletedAt(null);
+                if (TaskLifecycleService.CLOSED_WITH_TASK.equals(a.getRemarks())) a.setRemarks(null);
+                taskAssignmentRepository.save(a);
+            }
+            n++;
+        }
+        return n;
+    }
+
+    /**
+     * Bills the part of a quote increase no milestone covers. That is the case on a reworked project (every
+     * milestone billed long ago) or once every milestone has been invoiced: rescaling unbilled milestones
+     * can't absorb the increase, so an "Additional works" milestone is added and invoiced straight away.
+     * A billing hiccup (e.g. no customer) leaves the milestone pending for finance — never fails the change.
+     */
+    private Map<String, Object> billUncoveredAmount(Project project, Quotation newQuote, BigDecimal increase, User user) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        List<PaymentSchedule> schedules = scheduleRepository.findByProjectIdAndIsDeletedFalseOrderBySortOrderAscIdAsc(project.getId());
+        boolean reworked = project.getHandoverDate() != null;
+        boolean allBilled = !schedules.isEmpty() && schedules.stream()
+                .allMatch(s -> s.getInvoice() != null || !"PENDING".equalsIgnoreCase(s.getStatus()));
+        if ((!reworked && !allBilled) || increase == null || increase.signum() <= 0) return out;
+
+        // Never more than the quote went up by — a plan that never covered the whole quote (money taken on
+        // ad-hoc invoices) must not be "topped up" here.
+        BigDecimal newTotal = nz(newQuote.getGrandTotal());
+        BigDecimal uncovered = schedules.isEmpty()
+                ? increase
+                : newTotal.subtract(schedules.stream().map(s -> nz(s.getAmount())).reduce(BigDecimal.ZERO, BigDecimal::add))
+                        .min(increase);
+        if (uncovered.compareTo(BigDecimal.ONE) <= 0) return out;
+        uncovered = uncovered.setScale(2, RoundingMode.HALF_UP);
+
+        PaymentSchedule extra = new PaymentSchedule();
+        extra.setProject(project);
+        extra.setStage("ADDITIONAL_WORKS");
+        extra.setDescription("Additional works — quote " + newQuote.getQuotationNumber());
+        extra.setAmount(uncovered);
+        extra.setDueDate(java.time.LocalDate.now().plusDays(7));
+        extra.setSortOrder(schedules.stream().mapToInt(s -> s.getSortOrder() == null ? 0 : s.getSortOrder()).max().orElse(-1) + 1);
+        extra = scheduleRepository.save(extra);
+        out.put("additionalWorksAmount", uncovered);
+        out.put("additionalWorksScheduleId", extra.getId());
+
+        try {
+            Invoice invoice = financeService.generateGstInclusiveStageInvoice(extra.getId(), quoteGstRate(newQuote));
+            out.put("additionalWorksInvoiceId", invoice.getId());
+            out.put("additionalWorksInvoiceNumber", invoice.getInvoiceNumber());
+            log(project, user, "Additional works " + rupees(uncovered) + " billed on invoice " + invoice.getInvoiceNumber() + ".");
+        } catch (Exception e) {
+            out.put("additionalWorksInvoiceError", e.getMessage());
+            log(project, user, "Additional works " + rupees(uncovered) + " added to the payment plan; invoice not raised: " + e.getMessage());
+        }
+        return out;
+    }
+
+    /** The quote's overall GST rate (GST ÷ taxable value), rounded to a whole slab-like figure. */
+    private static BigDecimal quoteGstRate(Quotation q) {
+        BigDecimal gst = nz(q.getGst());
+        BigDecimal taxable = nz(q.getGrandTotal()).subtract(gst);
+        if (gst.signum() <= 0 || taxable.signum() <= 0) return BigDecimal.ZERO;
+        return gst.multiply(BigDecimal.valueOf(100)).divide(taxable, 0, RoundingMode.HALF_UP);
     }
 
     /** Line differences between two quotations, matched by their sheet line. */
