@@ -926,7 +926,7 @@ public class PayrollService {
         int earned = 0, already = 0, anyMonth = 0;
         for (Map.Entry<Long, YearMonth> en : projectIncentiveMonths(u).entrySet()) {
             anyMonth++;
-            if (!ym.equals(en.getValue())) continue;
+            if (!dueOnPayslip(en.getValue(), ym)) continue;
             earned++;
             Integer paid = jdbc.queryForObject(
                     "SELECT COUNT(*) FROM project_completion_incentives WHERE project_id = ? AND employee_id = ?",
@@ -934,8 +934,8 @@ public class PayrollService {
             if (paid != null && paid > 0) already++;
         }
         if (anyMonth == 0) return "Projects: employee is not on any project's Execution/Installation team.";
-        if (earned == 0) return "Projects: none of their projects finished in " + ym + " (tasks not all completed yet, or finished in another month).";
-        return "Projects: " + earned + " earned in " + ym + ", " + already + " already paid.";
+        if (earned == 0) return "Projects: none of their projects finished by " + ym + " (tasks not all completed yet).";
+        return "Projects: " + earned + " earned by " + ym + ", " + already + " already paid.";
     }
 
     /** One-line reason the lead reward is zero for this employee and month. */
@@ -947,12 +947,12 @@ public class PayrollService {
         if (u == null) return "Leads: no login found for the employee's email.";
         int qualified = 0, paid = 0;
         for (LeadShare x : leadShares(u, rate, ym.atEndOfMonth())) {
-            if (!ym.equals(leadQualifiedMonth(x.lead(), u.getId()))) continue;
+            if (!dueOnPayslip(leadQualifiedMonth(x.lead(), u.getId()), ym)) continue;
             qualified++;
             if (x.paid()) paid++;
         }
-        return qualified == 0 ? "Leads: none qualified in " + ym + " (needs site location + a photo)."
-                : "Leads: " + qualified + " qualified in " + ym + ", " + paid + " already paid.";
+        return qualified == 0 ? "Leads: no completed Lead Works task by " + ym + "."
+                : "Leads: " + qualified + " qualified by " + ym + ", " + paid + " already paid.";
     }
 
     /** Says on the payslip why work incentives were not added (attendance short, or no amounts set). */
@@ -1300,9 +1300,9 @@ public class PayrollService {
         if (!lineOn(PayslipSettingsService.LEAD_REWARD) || rate.signum() <= 0 || employee.getEmail() == null) return BigDecimal.ZERO;
         User user = userRepository.findByEmail(employee.getEmail()).orElse(null);
         if (user == null) return BigDecimal.ZERO;
-        // Month-wise: only leads that qualified (for this person) in the payslip's own month count.
+        // Every unpaid lead that qualified (for this person) in this month or an earlier one not yet paid.
         List<LeadShare> due = leadShares(user, rate, ym.atEndOfMonth()).stream()
-                .filter(x -> !x.paid() && ym.equals(leadQualifiedMonth(x.lead(), user.getId()))).toList();
+                .filter(x -> !x.paid() && dueOnPayslip(leadQualifiedMonth(x.lead(), user.getId()), ym)).toList();
         if (due.isEmpty()) return BigDecimal.ZERO;
         for (LeadShare x : due) {
             jdbc.update("INSERT INTO lead_reward_shares (lead_id, user_id, salary_record_id, amount) VALUES (?,?,?,?)",
@@ -1367,17 +1367,32 @@ public class PayrollService {
 
     /**
      * Whether this assignee earned a share: whoever completed the task themselves is paid as soon as they
-     * complete it — no manager approval needed. A teammate whose assignment was merely closed together with
-     * the task (see {@link TaskLifecycleService#CLOSED_WITH_TASK}) earns nothing, nor does anyone on a
-     * cancelled task.
+     * complete it — no manager approval needed. An assignment closed together with the task (see
+     * {@link TaskLifecycleService#CLOSED_WITH_TASK}) earns nothing when a teammate completed the task
+     * themselves; but when nobody did — the office closed it, the lead was converted, or its project was
+     * completed — the people working it still earn their share. Nobody earns on a cancelled task.
      */
-    private static boolean earnedLeadTask(Task t, TaskAssignment a) {
+    private boolean earnedLeadTask(Task t, TaskAssignment a) {
         if (Boolean.TRUE.equals(a.getIsDeleted())) return false;
         if (EmployeeTaskService.LEAD_WORKS_CODE.equals(t.getTaskTemplate().getCode())) {
-            return !"CANCELLED".equals(t.getStatus()) && "COMPLETED".equals(a.getStatus())
-                    && !TaskLifecycleService.CLOSED_WITH_TASK.equals(a.getRemarks());
+            if ("CANCELLED".equals(t.getStatus()) || !"COMPLETED".equals(a.getStatus())) return false;
+            if (!TaskLifecycleService.CLOSED_WITH_TASK.equals(a.getRemarks())) return true;
+            return taskAssignmentRepository.findByTaskId(t.getId()).stream().noneMatch(o ->
+                    !Boolean.TRUE.equals(o.getIsDeleted()) && "COMPLETED".equals(o.getStatus())
+                            && !TaskLifecycleService.CLOSED_WITH_TASK.equals(o.getRemarks()));
         }
         return "COMPLETED".equals(a.getStatus());
+    }
+
+    /**
+     * Incentives earned before this month were never meant to be paid (the scheme began in Oct 2026). From
+     * then on, a payslip pays every unpaid lead/project earned in its month OR any earlier month, so work that
+     * was finished after that month's payslip was generated is caught up on the next one instead of lost.
+     */
+    private static final YearMonth INCENTIVE_START = YearMonth.of(2026, 10);
+
+    private static boolean dueOnPayslip(YearMonth earned, YearMonth payslipMonth) {
+        return earned != null && !earned.isAfter(payslipMonth) && !earned.isBefore(INCENTIVE_START);
     }
 
     /** When the person finished their part of the lead task (task completion date for the shared Lead Works). */
@@ -1514,7 +1529,7 @@ public class PayrollService {
         if (u == null) return BigDecimal.ZERO;
         List<BigDecimal> shares = new ArrayList<>();
         for (Map.Entry<Long, YearMonth> en : projectIncentiveMonths(u).entrySet()) {
-            if (!ym.equals(en.getValue())) continue;
+            if (!dueOnPayslip(en.getValue(), ym)) continue;
             Project p = projectRepository.findById(en.getKey()).orElse(null);
             if (p == null || Boolean.TRUE.equals(p.getIsDeleted()) || "CANCELLED".equalsIgnoreCase(p.getStatus())) continue;
             Set<Long> team = projectParticipantUserIds(p.getId());
