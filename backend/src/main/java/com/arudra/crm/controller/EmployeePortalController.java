@@ -449,6 +449,12 @@ public class EmployeePortalController {
         return ResponseEntity.ok(ApiResponse.success(portalService.getMyRewards(me(), month, year)));
     }
 
+    @GetMapping("/rewards/history")
+    @PreAuthorize(PORTAL)
+    public ResponseEntity<ApiResponse<Map<String, Object>>> rewardHistory(@RequestParam("type") String type) {
+        return ResponseEntity.ok(ApiResponse.success(portalService.getMyRewardHistory(me(), type)));
+    }
+
     @GetMapping("/bonuses")
     @PreAuthorize(PORTAL)
     public ResponseEntity<ApiResponse<Map<String, Object>>> bonuses() {

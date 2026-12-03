@@ -8,7 +8,7 @@ import {
   TimeStatus, Timesheet, TimesheetPeriod, MaterialOption, MaterialRequestEntry, MaterialRequestCreateBody,
   LeadSummary, LeadCreateBody, ManpowerRequestEntry, ManpowerRequestCreateBody,
   DailyReportEntry, DailyReportCreateBody, PersonalReminderEntry, ReminderCreateBody,
-  MyBonuses, MyRewards, MyCelebrations, PortalSearchResult, MonthlyEarning, PayrollRequestEntry, PayrollRequestCreateBody, MyLoan, MyAdvance,
+  MyBonuses, MyRewards, RewardHistory, MyCelebrations, PortalSearchResult, MonthlyEarning, PayrollRequestEntry, PayrollRequestCreateBody, MyLoan, MyAdvance,
   IncomingReceiptPo, ReceiptWarehouse, GoodsReceiptSubmission, MyReceipt,
   ProfileChangeRequest, ProfileChangeBody, DocumentSubmitBody, AttendanceCorrection,
 } from '../types/employeePortal';
@@ -120,6 +120,8 @@ export const employeePortalApi = {
   salary: () => api.get<SalarySummary>(`${BASE}/salary`).then((r) => r.data),
   rewards: (month?: number, year?: number) =>
     api.get<MyRewards>(`${BASE}/rewards`, { params: month && year ? { month, year } : undefined }).then((r) => r.data),
+  rewardHistory: (type: 'leads' | 'projects') =>
+    api.get<RewardHistory>(`${BASE}/rewards/history`, { params: { type } }).then((r) => r.data),
   search: (q: string) => api.get<PortalSearchResult>(`${BASE}/search`, { params: { q } }).then((r) => r.data),
   bonuses: () => api.get<MyBonuses>(`${BASE}/bonuses`).then((r) => r.data),
   monthlyEarnings: () => api.get<MonthlyEarning[]>(`${BASE}/monthly-earnings`).then((r) => r.data),

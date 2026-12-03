@@ -1105,7 +1105,9 @@ public class PayrollService {
         if (u != null) {
             Long uid = u.getId();
             for (LeadShare x : leadShares(u, leadRate, null)) {
-                if (ym != null && !ym.equals(leadQualifiedMonth(x.lead(), u.getId()))) continue;
+                YearMonth earned = leadQualifiedMonth(x.lead(), uid);
+                if (ym != null && !ym.equals(earned)) continue;
+                if (!x.paid() && !payable(earned)) continue;
                 if (x.paid()) { leadPaid++; leadPaidAmt = leadPaidAmt.add(x.amount()); }
                 else { leadPending++; leadPendingAmt = leadPendingAmt.add(x.amount()); }
             }
@@ -1128,32 +1130,15 @@ public class PayrollService {
 
         // Projects completed as PM / assistant manager
         BigDecimal projRate = settingAmount(K_PROJECT_INCENTIVE);
-        String pciRange = ym == null ? "" : " AND created_at >= '" + ym.atDay(1) + "' AND created_at < '" + ym.plusMonths(1).atDay(1) + "'";
-        Integer projPaid = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM project_completion_incentives WHERE employee_id = ?" + pciRange, Integer.class, employee.getId());
-        BigDecimal projPaidAmt = jdbc.queryForObject(
-                "SELECT COALESCE(SUM(amount),0) FROM project_completion_incentives WHERE employee_id = ?" + pciRange,
-                BigDecimal.class, employee.getId());
-        int projPending = 0;
-        BigDecimal projPendingAmt = BigDecimal.ZERO;
-        if (u != null && projRate.signum() > 0) {
-            for (Map.Entry<Long, YearMonth> en : projectIncentiveMonths(u).entrySet()) {
-                if (ym != null && !ym.equals(en.getValue())) continue;
-                Project p = projectRepository.findById(en.getKey()).orElse(null);
-                if (p == null || Boolean.TRUE.equals(p.getIsDeleted()) || "CANCELLED".equalsIgnoreCase(p.getStatus())) continue;
-                Set<Long> team = projectParticipantUserIds(p.getId());
-                if (!team.contains(u.getId())) continue;
-                Integer already = jdbc.queryForObject(
-                        "SELECT COUNT(*) FROM project_completion_incentives WHERE project_id = ? AND employee_id = ?",
-                        Integer.class, p.getId(), employee.getId());
-                if (already == null || already == 0) {
-                    projPending++;
-                    projPendingAmt = projPendingAmt.add(projectShare(projRate, team.size()));
-                }
-            }
+        int projPaid = 0, projPending = 0;
+        BigDecimal projPaidAmt = BigDecimal.ZERO, projPendingAmt = BigDecimal.ZERO;
+        for (ProjectShare x : projectShares(employee, u, projRate)) {
+            if (ym != null && !ym.equals(x.month())) continue;
+            if (x.paid()) { projPaid++; projPaidAmt = projPaidAmt.add(x.amount()); }
+            else { projPending++; projPendingAmt = projPendingAmt.add(x.amount()); }
         }
-        Map<String, Object> proj = rewardRow(projRate, projPaid == null ? 0 : projPaid, projPending, null, 0);
-        proj.put("paidAmount", projPaidAmt == null ? BigDecimal.ZERO : projPaidAmt);
+        Map<String, Object> proj = rewardRow(projRate, projPaid, projPending, null, 0);
+        proj.put("paidAmount", projPaidAmt);
         proj.put("pendingAmount", projPendingAmt);
         out.put("projects", proj);
 
@@ -1226,6 +1211,113 @@ public class PayrollService {
         }
         out.put("leadItems", items);
         return out;
+    }
+
+    /** One project's incentive for one employee: the month it was earned and whether a payslip has paid it. */
+    private record ProjectShare(Long projectId, YearMonth month, BigDecimal amount, boolean paid) {}
+
+    /**
+     * Every project incentive of this employee, paid or still due. A paid one is dated by when the project was
+     * earned, not by the payslip that paid it, so a catch-up payment never inflates a later month.
+     */
+    private List<ProjectShare> projectShares(Employee employee, User u, BigDecimal rate) {
+        Map<Long, ProjectShare> out = new LinkedHashMap<>();
+        jdbc.query("SELECT project_id, amount, created_at FROM project_completion_incentives WHERE employee_id = ?", rs -> {
+            Long pid = rs.getLong("project_id");
+            BigDecimal amount = nz(rs.getBigDecimal("amount"));
+            java.sql.Timestamp at = rs.getTimestamp("created_at");
+            ProjectShare before = out.get(pid);
+            if (before != null) amount = amount.add(before.amount());
+            out.put(pid, new ProjectShare(pid, at == null ? null : YearMonth.from(at.toLocalDateTime()), amount, true));
+        }, employee.getId());
+        for (Map.Entry<Long, ProjectShare> en : out.entrySet()) {
+            YearMonth earned = projectEarnedMonth(projectRepository.findById(en.getKey()).orElse(null));
+            ProjectShare x = en.getValue();
+            if (earned != null) en.setValue(new ProjectShare(x.projectId(), earned, x.amount(), true));
+        }
+        if (u != null && rate.signum() > 0) {
+            for (Map.Entry<Long, YearMonth> en : projectIncentiveMonths(u).entrySet()) {
+                if (out.containsKey(en.getKey()) || !payable(en.getValue())) continue;
+                Set<Long> team = projectParticipantUserIds(en.getKey());
+                if (!team.contains(u.getId())) continue;
+                out.put(en.getKey(), new ProjectShare(en.getKey(), en.getValue(), projectShare(rate, team.size()), false));
+            }
+        }
+        return new ArrayList<>(out.values());
+    }
+
+    /**
+     * The employee's lead or project incentives with the tasks they completed on each, for the portal's
+     * month-by-month list. A project they have completed tasks on but not yet earned is IN_PROGRESS.
+     */
+    @org.springframework.transaction.annotation.Transactional(readOnly = true)
+    public Map<String, Object> rewardHistory(Employee employee, boolean projects) {
+        User u = employee.getEmail() == null ? null : userRepository.findByEmail(employee.getEmail()).orElse(null);
+        List<TaskAssignment> done = u == null ? List.of() : taskAssignmentRepository.findByEmployeeId(u.getId()).stream()
+                .filter(a -> a.getTask() != null && !Boolean.TRUE.equals(a.getIsDeleted())
+                        && !Boolean.TRUE.equals(a.getTask().getIsDeleted())
+                        && !"CANCELLED".equals(a.getTask().getStatus()) && "COMPLETED".equals(a.getStatus()))
+                .toList();
+        Map<Long, List<Map<String, Object>>> tasks = new LinkedHashMap<>();
+        Map<Long, LocalDate> lastDone = new HashMap<>();
+        for (TaskAssignment a : done) {
+            Task t = a.getTask();
+            Long key = projects ? (t.getProject() == null ? null : t.getProject().getId()) : t.getLeadId();
+            if (key == null) continue;
+            LocalDate date = a.getCompletedAt() != null ? a.getCompletedAt().toLocalDate() : t.getCompletedDate();
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("id", t.getId());
+            row.put("name", t.getTaskName());
+            row.put("date", date == null ? null : date.toString());
+            tasks.computeIfAbsent(key, k -> new ArrayList<>()).add(row);
+            if (date != null) lastDone.merge(key, date, (x, y) -> x.isAfter(y) ? x : y);
+        }
+        tasks.values().forEach(list -> list.sort(Comparator.comparing(
+                (Map<String, Object> m) -> String.valueOf(m.get("date") == null ? "" : m.get("date"))).reversed()));
+
+        List<Map<String, Object>> items = new ArrayList<>();
+        if (projects) {
+            Set<Long> counted = new HashSet<>();
+            for (ProjectShare x : projectShares(employee, u, settingAmount(K_PROJECT_INCENTIVE))) {
+                counted.add(x.projectId());
+                Project p = projectRepository.findById(x.projectId()).orElse(null);
+                if (p == null) continue;
+                items.add(historyItem(p.getId(), p.getProjectCode(), p.getProjectName(), x.month(), x.amount(),
+                        x.paid() ? "PAID" : "PENDING", tasks.get(p.getId())));
+            }
+            for (Long pid : tasks.keySet()) {
+                if (counted.contains(pid) || !lastDone.containsKey(pid)) continue;
+                Project p = projectRepository.findById(pid).orElse(null);
+                if (p == null || Boolean.TRUE.equals(p.getIsDeleted()) || "CANCELLED".equalsIgnoreCase(p.getStatus())
+                        || projectEarnedMonth(p) != null) continue;
+                items.add(historyItem(pid, p.getProjectCode(), p.getProjectName(), YearMonth.from(lastDone.get(pid)),
+                        BigDecimal.ZERO, "IN_PROGRESS", tasks.get(pid)));
+            }
+        } else if (u != null) {
+            for (LeadShare x : leadShares(u, settingAmount("lead_collected_reward_amount"), null)) {
+                YearMonth earned = leadQualifiedMonth(x.lead(), u.getId());
+                if (earned == null || (!x.paid() && !payable(earned))) continue;
+                Lead l = x.lead();
+                items.add(historyItem(l.getId(), l.getLeadNumber(), l.getName(), earned, x.amount(),
+                        x.paid() ? "PAID" : "PENDING", tasks.get(l.getId())));
+            }
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("items", items);
+        return out;
+    }
+
+    private Map<String, Object> historyItem(Long id, String code, String name, YearMonth month, BigDecimal amount,
+                                            String status, List<Map<String, Object>> tasks) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("id", id);
+        m.put("code", code);
+        m.put("name", name);
+        m.put("month", month == null ? null : month.toString());
+        m.put("amount", amount);
+        m.put("status", status);
+        m.put("tasks", tasks == null ? List.of() : tasks);
+        return m;
     }
 
     private Map<String, Object> rewardRow(BigDecimal rate, int paid, int pending, String extraKey, int extra) {
@@ -1390,6 +1482,11 @@ public class PayrollService {
      * was finished after that month's payslip was generated is caught up on the next one instead of lost.
      */
     private static final YearMonth INCENTIVE_START = YearMonth.of(2026, 10);
+
+    /** Whether an unpaid incentive earned in this month can still reach a payslip. */
+    private static boolean payable(YearMonth earned) {
+        return earned != null && !earned.isBefore(INCENTIVE_START);
+    }
 
     private static boolean dueOnPayslip(YearMonth earned, YearMonth payslipMonth) {
         return earned != null && !earned.isAfter(payslipMonth) && !earned.isBefore(INCENTIVE_START);

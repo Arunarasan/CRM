@@ -135,6 +135,7 @@ const EmployeeAttendance = lazy(() => import("./pages/employeePortal/Attendance"
 const EmployeeLeave = lazy(() => import("./pages/employeePortal/Leave"));
 const EmployeeSalary = lazy(() => import("./pages/employeePortal/Salary"));
 const EmployeeGifts = lazy(() => import("./pages/employeePortal/Gifts"));
+const EmployeeIncentives = lazy(() => import("./pages/employeePortal/Incentives"));
 const EmployeeDocuments = lazy(() => import("./pages/employeePortal/Documents"));
 const EmployeeTimesheet = lazy(() => import("./pages/employeePortal/Timesheet"));
 const EmployeeSettings = lazy(() => import("./pages/employeePortal/Settings"));
@@ -357,6 +358,7 @@ function App() {
             <Route path="leave" element={<EmployeeLeave />} />
             <Route path="salary" element={<EmployeeSalary />} />
             <Route path="gifts" element={<EmployeeGifts />} />
+            <Route path="incentives/:type" element={<EmployeeIncentives />} />
             {/* Project work moved into Tasks → Projects filter; keep the old link working. */}
             <Route path="projects" element={<Navigate to="/employee/tasks?tab=PROJECTS" replace />} />
             <Route path="requests" element={<EmployeeRequests />} />

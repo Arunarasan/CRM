@@ -315,14 +315,16 @@ export default function ClockWidget({ onChange }: { onChange?: () => void }) {
                 ['pw.clock.inc.projects', rewards?.projects],
                 ['pw.clock.inc.reviews', rewards?.reviews],
               ] as [string, RewardRow | undefined][]).map(([key, r]) => {
+                const to = key === 'pw.clock.inc.leads' ? 'leads' : key === 'pw.clock.inc.projects' ? 'projects' : null;
                 const count = (r?.paidCount ?? 0) + (r?.pendingCount ?? 0);
                 const amount = (r?.paidAmount ?? 0) + (r?.pendingAmount ?? 0);
                 return (
-                  <div key={key} className="rounded-xl bg-amber-50 px-3 py-2.5">
+                  <button key={key} type="button" disabled={!to} onClick={() => navigate(`/employee/incentives/${to}`)}
+                    className="rounded-xl bg-amber-50 px-3 py-2.5 text-left">
                     <p className="text-[10px] font-semibold uppercase tracking-wide text-amber-700">{t(key)}</p>
                     <p className="text-base font-bold tabular-nums text-amber-900">{inr(amount)}</p>
                     {count > 0 && <p className="text-[10px] text-amber-700/80">× {count}</p>}
-                  </div>
+                  </button>
                 );
               })}
             </div>

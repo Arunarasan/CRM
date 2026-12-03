@@ -1,11 +1,11 @@
 import { localIso } from '@/lib/localDate';
 import { BaseInput } from '@/components/ui/input';
 import { useEffect, useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useT, dateLocale } from '@/i18n';
 import { ChevronRight, Gift, Plus, X, HandCoins, Landmark, Download } from 'lucide-react';
 import { employeePortalApi } from '@/api/employeePortalApi';
-import { Payslip, MyBonuses, MonthlyEarning, PayrollRequestEntry, MyLoan, MyAdvance, PayrollRequestType } from '@/types/employeePortal';
+import { Payslip, MyBonuses, MyRewards, MonthlyEarning, PayrollRequestEntry, MyLoan, MyAdvance, PayrollRequestType } from '@/types/employeePortal';
 import { toast } from '@/components/ui/toast';
 import { PortalHeader, StatusPill, EmptyState, inr } from './_shared';
 import { downloadPayslipPdf, payslipRows, type PayslipEmployee } from './printPayslip';
@@ -256,6 +256,8 @@ export default function Salary() {
   const MONTHS = useMonths();
   const [selected, setSelected] = useState<Payslip | null>(null);
   const [bonuses, setBonuses] = useState<MyBonuses | null>(null);
+  const [rewards, setRewards] = useState<MyRewards | null>(null);
+  const navigate = useNavigate();
   const [months, setMonths] = useState<MonthlyEarning[]>([]);
   const [requests, setRequests] = useState<PayrollRequestEntry[]>([]);
   const [loans, setLoans] = useState<MyLoan[]>([]);
@@ -282,6 +284,8 @@ export default function Salary() {
   useEffect(() => {
     employeePortalApi.me().then((p) => setMe({ employeeName: `${p.firstName ?? ''} ${p.lastName ?? ''}`.trim(), employeeCode: p.employeeCode, designation: p.designation, department: p.department?.name, dateOfJoining: p.dateOfJoining, bankAccount: p.bankAccount, uan: p.uan, pfNumber: p.pfNumber, esiNumber: p.esiNumber })).catch(() => {});
     employeePortalApi.bonuses().then(setBonuses).catch(() => setBonuses(null));
+    const today = new Date();
+    employeePortalApi.rewards(today.getMonth() + 1, today.getFullYear()).then(setRewards).catch(() => setRewards(null));
     employeePortalApi.monthlyEarnings().then(setMonths).catch(() => setMonths([]));
     loadOwed();
     loadRequests();
@@ -303,6 +307,20 @@ export default function Salary() {
   return (
     <div className="flex flex-col">
       <PortalHeader title={t('pw.sal.title')} />
+
+      {/* This month's lead / project incentives; tap for the month-by-month list. */}
+      <div className="mx-3 mt-3 grid grid-cols-2 gap-2">
+        {(['leads', 'projects'] as const).map((type) => (
+          <button key={type} onClick={() => navigate(`/employee/incentives/${type}`)}
+            className="rounded-xl border bg-card p-3 text-left shadow-sm active:bg-muted/50">
+            <p className="text-[11px] font-semibold">{t(type === 'leads' ? 'portal.inc.leadsTitle' : 'portal.inc.projectsTitle')}</p>
+            <p className="text-lg font-bold tabular-nums">{inr((rewards?.[type].paidAmount ?? 0) + (rewards?.[type].pendingAmount ?? 0))}</p>
+            <p className="flex items-center justify-between text-[10px] text-muted-foreground">
+              {t('pw.clock.thisMonth')} <ChevronRight className="h-3.5 w-3.5" />
+            </p>
+          </button>
+        ))}
+      </div>
 
       {bonuses && bonuses.bonuses.length > 0 && (
         <>

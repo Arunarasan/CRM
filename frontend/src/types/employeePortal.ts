@@ -535,6 +535,19 @@ export interface MyRewards {
   };
 }
 
+export interface RewardHistoryItem {
+  id: number;
+  code: string | null;
+  name: string | null;
+  month: string | null; // yyyy-MM the incentive was earned
+  amount: number;
+  status: 'PAID' | 'PENDING' | 'IN_PROGRESS';
+  tasks: { id: number; name: string; date: string | null }[];
+}
+export interface RewardHistory {
+  items: RewardHistoryItem[];
+}
+
 export interface MyBonuses {
   bonuses: BonusEntry[];
   bonusPaidTotal: number;

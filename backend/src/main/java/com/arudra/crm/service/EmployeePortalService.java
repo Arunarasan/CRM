@@ -379,6 +379,11 @@ public class EmployeePortalService {
         return payrollService.rewardSummary(requireEmployee(currentUser), ym);
     }
 
+    /** Lead or project incentives with the tasks completed on each (portal month-by-month list). */
+    public Map<String, Object> getMyRewardHistory(User currentUser, String type) {
+        return payrollService.rewardHistory(requireEmployee(currentUser), "projects".equalsIgnoreCase(type));
+    }
+
     public Map<String, Object> getMyBonuses(User currentUser) {
         Employee employee = requireEmployee(currentUser);
         List<EmployeeBonus> list = bonusRepository.findByEmployeeIdAndIsDeletedFalseOrderByIdDesc(employee.getId());
