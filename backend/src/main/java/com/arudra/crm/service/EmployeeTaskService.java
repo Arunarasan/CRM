@@ -38,6 +38,7 @@ public class EmployeeTaskService {
         }
     }
 
+    @Autowired private TaskMentionService mentionService;
     @Autowired
     private ProjectWorkService projectWorkService;
 
@@ -517,16 +518,20 @@ public class EmployeeTaskService {
     /** Puts an employee on the project's shared Execution task as a plain team member (idempotent). */
     @Transactional
     public void addProjectMember(Long projectId, Long userId, User by) {
+        assignResources(sharedProjectTask(projectId).getId(), List.of(new com.arudra.crm.dto.workforce.AssignResourceRequest(
+                ResourceType.EMPLOYEE, userId, "Team member")), by);
+    }
+
+    /** The open task a project's team shares (Execution, else Installation, else any) — also where its chat lives. */
+    public Task sharedProjectTask(Long projectId) {
         List<Task> open = taskRepository.findByProjectId(projectId).stream()
                 .filter(t -> !Boolean.TRUE.equals(t.getIsDeleted()) && t.getTaskTemplate() != null)
                 .filter(t -> !"COMPLETED".equals(t.getStatus()) && !"CANCELLED".equals(t.getStatus()))
                 .toList();
-        Task exec = open.stream().filter(t -> "TT_PM_EXECUTION".equals(t.getTaskTemplate().getCode())).findFirst()
+        return open.stream().filter(t -> "TT_PM_EXECUTION".equals(t.getTaskTemplate().getCode())).findFirst()
                 .or(() -> open.stream().filter(t -> "TT_PM_INSTALLATION".equals(t.getTaskTemplate().getCode())).findFirst())
                 .or(() -> open.stream().findFirst())
                 .orElseThrow(() -> new IllegalStateException("This project has no open task to add the person to."));
-        assignResources(exec.getId(), List.of(new com.arudra.crm.dto.workforce.AssignResourceRequest(
-                ResourceType.EMPLOYEE, userId, "Team member")), by);
     }
 
     /** The project's customer quotation link (/q/{token}) for a team member to send; created on first use. */
@@ -996,6 +1001,8 @@ public class EmployeeTaskService {
         detail.put("cancelRequest", taskCancelRequestService.pendingForTask(taskId));
         detail.put("team", assignmentRepository.findByTaskId(taskId).stream().map(this::toAssignmentSummary).collect(Collectors.toList()));
         detail.put("checklist", checklistRepository.findByTaskId(taskId).stream().map(this::toChecklistSummary).collect(Collectors.toList()));
+        detail.put("mentionable", mentionService.mentionable(task).stream()
+                .map(u -> Map.of("userId", u.getId(), "name", u.getName())).collect(Collectors.toList()));
         detail.put("comments", commentRepository.findByTaskIdOrderByCreatedAtDesc(taskId).stream()
                 .map(this::toCommentSummary).collect(Collectors.toList()));
         // Closed by the office on the employee's behalf → the portal shows a read-only banner.
@@ -2773,6 +2780,7 @@ public class EmployeeTaskService {
         m.put("imageUrl", c.getImageUrl());
         m.put("workLineId", c.getWorkLineId());
         m.put("tagLabel", c.getTagLabel());
+        m.put("mentionedUserIds", c.getMentionedUserIds());
         m.put("authorId", c.getAuthor() != null ? c.getAuthor().getId() : null);
         m.put("authorName", c.getAuthor() != null ? c.getAuthor().getName() : null);
         m.put("role", c.getRole());

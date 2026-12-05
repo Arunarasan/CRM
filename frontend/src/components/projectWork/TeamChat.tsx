@@ -7,6 +7,7 @@ import { toast } from '@/components/ui/toast';
 import { CommentSummary } from '@/types/employeeTask';
 import { INPUT, PhotoPicker, errMsg, fmtWhen } from './workUi';
 import AudioPlayer from "@/components/AudioPlayer";
+import { mentionedIds, splitMentions, type Mentionable } from '@/lib/mentions';
 
 export interface ChatTag { workLineId?: number | null; label: string }
 
@@ -18,7 +19,7 @@ const PHOTO = '📷 Photo';
  * to a product or installation category. Messages are the task's comments, so they also show on the
  * task report.
  */
-export default function TeamChat({ taskId, comments, onPosted, locked, tag, onClearTag, tagOptions, myId }: {
+export default function TeamChat({ taskId, comments, onPosted, locked, tag, onClearTag, tagOptions, myId, mentionable = [] }: {
   taskId: number;
   comments: CommentSummary[];
   onPosted: () => void;
@@ -27,6 +28,7 @@ export default function TeamChat({ taskId, comments, onPosted, locked, tag, onCl
   onClearTag?: () => void;
   tagOptions?: ChatTag[];
   myId?: number | null;
+  mentionable?: Mentionable[];
 }) {
   const [text, setText] = useState('');
   const [voice, setVoice] = useState<CapturedAudio[]>([]);
@@ -35,6 +37,18 @@ export default function TeamChat({ taskId, comments, onPosted, locked, tag, onCl
   const [localTag, setLocalTag] = useState<ChatTag | null>(null);
   const boxRef = useRef<HTMLDivElement>(null);
   const activeTag = tag ?? localTag;
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  // "@" plus what follows it at the end of the box → people to pick from.
+  const typing = /(?:^|\s)@([^@]*)$/.exec(text);
+  const suggestions = typing
+    ? mentionable.filter((p) => p.userId !== myId && p.name.toLowerCase().startsWith(typing[1].toLowerCase())
+        && typing[1] !== `${p.name} `).slice(0, 6)
+    : [];
+  const pick = (name: string) => {
+    setText((t) => `${t.slice(0, t.lastIndexOf('@'))}@${name} `);
+    inputRef.current?.focus();
+  };
 
   // Oldest first, like a chat.
   const ordered = useMemo(() => [...comments].sort((a, b) => a.createdAt.localeCompare(b.createdAt)), [comments]);
@@ -47,8 +61,10 @@ export default function TeamChat({ taskId, comments, onPosted, locked, tag, onCl
   const post = async (body: { content: string; imageUrl?: string; audioUrl?: string }) => {
     setBusy(true);
     try {
+      const ids = mentionedIds(body.content, mentionable);
       await api.post(`/tasks/${taskId}/comments`, {
         ...body,
+        mentionedUserIds: ids.length ? ids.join(',') : undefined,
         workLineId: activeTag?.workLineId ?? undefined,
         tagLabel: activeTag?.label,
       });
@@ -100,7 +116,14 @@ export default function TeamChat({ taskId, comments, onPosted, locked, tag, onCl
                   </a>
                 )}
                 {c.audioUrl && <AudioPlayer src={resolveFileUrl(c.audioUrl)} className="mt-1 w-56 max-w-full" />}
-                {!hideText && <p className="whitespace-pre-wrap text-[13.5px] leading-snug">{c.content}</p>}
+                {!hideText && (
+                  <p className="whitespace-pre-wrap text-[13.5px] leading-snug">
+                    {splitMentions(c.content, mentionable.filter((p) => c.mentionedUserIds?.split(',').includes(String(p.userId))))
+                      .map((part, i) => (i % 2 === 1
+                        ? <span key={i} className={`font-semibold ${mine ? 'text-[#FFE3B0]' : 'text-[#0A573B]'}`}>{part}</span>
+                        : part))}
+                  </p>
+                )}
                 <p className={`mt-0.5 text-right text-[10px] ${mine ? 'text-[#BFD8C8]' : 'text-[#A6A99E]'}`}>{fmtWhen(c.createdAt)}</p>
               </div>
             </div>
@@ -124,9 +147,19 @@ export default function TeamChat({ taskId, comments, onPosted, locked, tag, onCl
               {tagOptions.map((t, i) => <option key={i} value={i}>{t.label}</option>)}
             </select>
           ) : null}
+          {suggestions.length > 0 && (
+            <div className="flex flex-wrap gap-1.5" role="listbox" aria-label="Mention a team member">
+              {suggestions.map((p) => (
+                <button key={p.userId} type="button" role="option" aria-selected={false} onClick={() => pick(p.name)}
+                  className="rounded-full bg-white px-3 py-1.5 text-[12px] font-medium text-[#0A573B] ring-1 ring-[#DDE2DE]">
+                  @{p.name}
+                </button>
+              ))}
+            </div>
+          )}
           <div className="flex items-center gap-2">
             <PhotoPicker compact disabled={busy} onUploaded={(url) => post({ content: text.trim() || PHOTO, imageUrl: url }).then(() => setText(''))} />
-            <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Message the team…"
+            <input ref={inputRef} value={text} onChange={(e) => setText(e.target.value)} placeholder="Message the team… (@ to mention)"
               onKeyDown={(e) => { if (e.key === 'Enter') sendText(); }} className={`${INPUT} flex-1 rounded-full`} />
             <button onClick={sendText} disabled={busy || !text.trim()} aria-label="Send"
               className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#0A573B] text-white active:scale-95 disabled:opacity-40">

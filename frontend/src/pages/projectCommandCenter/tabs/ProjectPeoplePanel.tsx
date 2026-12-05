@@ -4,13 +4,15 @@ import api from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/toast";
 import ResourceSelect, { type ResourceSelection } from "@/components/workforce/ResourceSelect";
+import { useAuth } from "@/hooks/useAuth";
+import ProjectIncentiveDialog, { type PersonToAdd } from "./ProjectIncentiveDialog";
 
 interface Person {
   userId: number; name: string; role: "PROJECT_MANAGER" | "ASSISTANT_MANAGER" | "MEMBER"; pickedOwn: boolean;
   tasks: { id: number; name: string; status: string }[];
 }
 
-interface Incentive { userId: number; amount: number; state: "WAITING" | "EARNED" | "PAID"; month?: string | null }
+interface Incentive { userId: number; amount: number; fixed?: boolean; state: "WAITING" | "EARNED" | "PAID"; month?: string | null }
 
 const inr = (n: number) => `₹${Number(n || 0).toLocaleString("en-IN", { maximumFractionDigits: 0 })}`;
 
@@ -28,13 +30,17 @@ const ROLES: [Person["role"], string][] = [
 export default function ProjectPeoplePanel({ projectId, onChanged, compact }: { projectId: number; onChanged?: () => void; compact?: boolean }) {
   const [people, setPeople] = useState<Person[]>([]);
   const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState<number | "add" | null>(null);
+  const [busy, setBusy] = useState<number | null>(null);
   const [open, setOpen] = useState(true);
   const [newSel, setNewSel] = useState<ResourceSelection | null>(null);
   const [newRole, setNewRole] = useState<Person["role"]>("MEMBER");
 
   const [tasks, setTasks] = useState<ProjectTask[]>([]);
   const [incentives, setIncentives] = useState<Record<number, Incentive>>({});
+  const { isAdmin } = useAuth();
+  // The add / split dialog: a person to add, "split" to edit amounts only, or closed.
+  const [dialog, setDialog] = useState<PersonToAdd | "split" | null>(null);
+  const [splitVersion, setSplitVersion] = useState(0);
 
   const loadTasks = useCallback(() => {
     api.get<ProjectTask[]>(`/tasks/project/${projectId}`)
@@ -47,7 +53,7 @@ export default function ProjectPeoplePanel({ projectId, onChanged, compact }: { 
     api.get<Incentive[]>(`/projects/${projectId}/incentives`)
       .then((r) => setIncentives(Object.fromEntries(r.data.map((i) => [i.userId, i]))))
       .catch(() => setIncentives({}));
-  }, [projectId, people]);
+  }, [projectId, people, splitVersion]);
 
   const load = useCallback(() => {
     api.get<Person[]>(`/projects/${projectId}/people`)
@@ -55,24 +61,29 @@ export default function ProjectPeoplePanel({ projectId, onChanged, compact }: { 
   }, [projectId]);
   useEffect(() => { load(); }, [load]);
 
-  const save = async (userId: number, role: Person["role"], key: number | "add") => {
+  const save = async (userId: number, role: Person["role"], key: number) => {
     setBusy(key);
     try {
       const r = await api.put<Person[]>(`/projects/${projectId}/people`, { userId, role });
       setPeople(r.data);
       onChanged?.();
-      return true;
     } catch (e: any) {
       toast.error(e?.response?.data?.message || "Could not update the team");
-      return false;
     } finally { setBusy(null); }
   };
 
-  const add = async () => {
+  const add = () => {
     if (!newSel) { toast.error("Pick an employee"); return; }
     if (newSel.resourceType !== "EMPLOYEE") { toast.error("Only employees can be added to the project team"); return; }
-    if (await save(newSel.resourceId, newRole, "add")) { toast.success(`${newSel.name || "Employee"} added`); setNewSel(null); }
+    setDialog({ userId: newSel.resourceId, name: newSel.name || "Employee", role: newRole });
   };
+
+  const dialogSaved = () => {
+    if (dialog !== "split") setNewSel(null);
+    setSplitVersion((v) => v + 1);
+    load(); loadTasks(); onChanged?.();
+  };
+  const anyAmount = Object.values(incentives).some((i) => i.amount > 0);
 
   const addToTask = async (p: Person, taskId: number) => {
     setBusy(p.userId);
@@ -144,11 +155,14 @@ export default function ProjectPeoplePanel({ projectId, onChanged, compact }: { 
                     return (
                       <p className="mt-1">
                         <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold ${tone}`}>
-                          Incentive {inr(i.amount)} · {label}
+                          Incentive {inr(i.amount)}{i.fixed ? " (fixed)" : ""} · {label}
                         </span>
                       </p>
                     );
                   })()}
+                  {anyAmount && incentives[p.userId]?.amount === 0 && incentives[p.userId].state !== "PAID" && (
+                    <p className="mt-1 text-[11px] font-semibold text-amber-700">Incentive ₹0 · nothing left to share{isAdmin ? ", edit the split" : ""}</p>
+                  )}
                 </div>
                 {!compact && <select className={sel} value="" disabled={busy === p.userId}
                   onChange={(e) => { if (e.target.value) addToTask(p, Number(e.target.value)); }}>
@@ -170,12 +184,19 @@ export default function ProjectPeoplePanel({ projectId, onChanged, compact }: { 
             <select className={sel} value={newRole} onChange={(e) => setNewRole(e.target.value as Person["role"])}>
               {ROLES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
             </select>
-            <Button type="button" size="sm" disabled={busy === "add" || !newSel} onClick={add} className="h-8 rounded-lg bg-emerald-800 text-white hover:bg-emerald-900">
-              {busy === "add" ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : <UserPlus className="mr-1 h-4 w-4" />} Add
+            <Button type="button" size="sm" disabled={!newSel} onClick={add} className="h-8 rounded-lg bg-emerald-800 text-white hover:bg-emerald-900">
+              <UserPlus className="mr-1 h-4 w-4" /> Add
             </Button>
           </div>
+          {isAdmin && Object.keys(incentives).length > 0 && (
+            <button type="button" onClick={() => setDialog("split")} className="text-xs font-semibold text-emerald-800 underline">
+              Edit incentive split
+            </button>
+          )}
         </div>
       )}
+      <ProjectIncentiveDialog projectId={projectId} open={dialog !== null} person={dialog === "split" ? null : dialog}
+        team={people} onClose={() => setDialog(null)} onSaved={dialogSaved} />
     </div>
   );
 }
