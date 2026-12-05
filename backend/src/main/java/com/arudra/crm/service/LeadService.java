@@ -13,6 +13,7 @@ import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.format.DateTimeFormatter;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.DayOfWeek;
@@ -35,6 +36,7 @@ public class LeadService {
         BOARD_COLUMNS.put(LeadSpecification.STAGE_REQUIREMENT, "New");
         BOARD_COLUMNS.put(LeadSpecification.STAGE_COLLECTED, "Requirement Collected");
         BOARD_COLUMNS.put(LeadSpecification.STAGE_QUOTE, "Quote Building");
+        BOARD_COLUMNS.put(LeadSpecification.STAGE_LATER, "Later Follow-ups");
         BOARD_COLUMNS.put(LeadSpecification.STAGE_PROJECT, "Active Projects");
         BOARD_COLUMNS.put(LeadSpecification.STAGE_COMPLETED, "Project Completed");
         BOARD_COLUMNS.put("LOST", "Lost");
@@ -91,6 +93,10 @@ public class LeadService {
         String sortField = (sortBy != null && SORTABLE_FIELDS.contains(sortBy)) ? sortBy : "id";
         Sort sort = "asc".equalsIgnoreCase(sortDir) ? Sort.by(sortField).ascending()
                 : Sort.by(sortField).descending();
+        // Later Follow-ups reads as a call list: the most overdue date first.
+        if (LeadSpecification.STAGE_LATER.equals(journeyStage)) {
+            sort = Sort.by("nextFollowUpDate").ascending().and(Sort.by("id").descending());
+        }
         PageRequest pageRequest = PageRequest.of(page, Math.min(size, 200), sort);
 
         Specification<Lead> spec = Specification.where(LeadSpecification.notDeleted())
@@ -234,6 +240,8 @@ public class LeadService {
                 dto.setTotalValue(dto.getTotalValue().add(lead.getEstimatedBudget()));
             }
         }
+        columns.get(LeadSpecification.STAGE_LATER).getLeads().sort(Comparator.comparing(
+                LeadCardDTO::getNextFollowUpDate, Comparator.nullsLast(Comparator.naturalOrder())));
         return new ArrayList<>(columns.values());
     }
 
@@ -513,6 +521,52 @@ public class LeadService {
             publishRequirementCollected(updatedLead.getId(), user, "lead moved to " + newStatus);
         }
         return updatedLead;
+    }
+
+    private static final Set<String> PARKABLE_STAGES = Set.of(LeadSpecification.STAGE_REQUIREMENT,
+            LeadSpecification.STAGE_COLLECTED, LeadSpecification.STAGE_QUOTE, LeadSpecification.STAGE_LATER);
+
+    /** Park an open lead under Later Follow-ups (or change the date / reason of a parked one). */
+    @Transactional
+    public Lead moveToLater(Long id, LocalDate followUpDate, String reason, User user) {
+        Lead lead = getLeadById(id);
+        if (followUpDate == null) throw new IllegalArgumentException("Pick the next follow-up date.");
+        if (followUpDate.isBefore(LocalDate.now())) {
+            throw new IllegalArgumentException("The follow-up date can't be in the past.");
+        }
+        String why = reason == null ? "" : reason.trim();
+        if (why.isEmpty()) throw new IllegalArgumentException("Add a short reason.");
+        if (why.length() > 255) throw new IllegalArgumentException("Keep the reason under 255 characters.");
+        fillJourneyStages(List.of(lead));
+        // A converted lead (even customer-only, still listed under New) can't be parked.
+        if (Boolean.TRUE.equals(lead.getIsConverted()) || !PARKABLE_STAGES.contains(lead.getJourneyStage())) {
+            throw new IllegalStateException("Only an open lead can be moved to Later Follow-ups.");
+        }
+        boolean already = lead.getLaterSince() != null;
+        if (!already) lead.setLaterSince(LocalDateTime.now());
+        lead.setLaterReason(why);
+        lead.setNextFollowUpDate(followUpDate);
+        lead.setNextFollowUpTime(null);
+        Lead saved = leadRepository.save(lead);
+        logActivity(saved, already ? "LATER_UPDATED" : "MOVED_TO_LATER",
+                (already ? "Later follow-up changed: " : "Moved to Later Follow-ups: ") + why
+                        + " (follow up on " + followUpDate.format(DateTimeFormatter.ofPattern("d MMM yyyy")) + ")", user);
+        saved.setJourneyStage(LeadSpecification.STAGE_LATER);
+        return saved;
+    }
+
+    /** Back to the working stages; the lead lands wherever its work puts it. */
+    @Transactional
+    public Lead backFromLater(Long id, User user) {
+        Lead lead = getLeadById(id);
+        if (lead.getLaterSince() != null) {
+            lead.setLaterSince(null);
+            lead.setLaterReason(null);
+            lead = leadRepository.save(lead);
+            logActivity(lead, "BACK_FROM_LATER", "Moved back from Later Follow-ups", user);
+        }
+        fillJourneyStages(List.of(lead));
+        return lead;
     }
 
     @Transactional

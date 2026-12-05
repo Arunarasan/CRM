@@ -33,6 +33,7 @@ public class WorkflowOverdueScheduler {
             List.of("ASSIGNED", "ACCEPTED", "IN_PROGRESS", "PAUSED", "WAITING_MATERIAL", "REWORK");
 
     @Autowired private TaskRepository taskRepository;
+    @Autowired private com.arudra.crm.repository.LeadRepository leadRepository;
     @Autowired private TaskAssignmentRepository assignmentRepository;
     @Autowired private NotificationService notificationService;
     @Autowired private com.arudra.crm.repository.BundleRepository bundleRepository;
@@ -44,6 +45,9 @@ public class WorkflowOverdueScheduler {
         int nudged = 0, escalated = 0, orphaned = 0;
 
         for (Task task : overdue) {
+            // A lead parked under Later Follow-ups isn't being worked: no overdue nagging until it's back.
+            if (task.getProject() == null && task.getLeadId() != null && leadRepository.findById(task.getLeadId())
+                    .map(l -> l.getLaterSince() != null).orElse(false)) continue;
             long daysOver = ChronoUnit.DAYS.between(task.getDueDate(), today);
             String url = task.getProject() != null ? "/projects/" + task.getProject().getId() : "/tasks";
             if ("BUNDLE".equals(task.getSource())) {

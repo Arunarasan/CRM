@@ -360,11 +360,30 @@ public class Lead extends BaseEntity {
     @Column(name = "referral_notes", columnDefinition = "TEXT")
     private String referralNotes;
 
+    // --- Later Follow-ups (parked by hand; see LeadSpecification.journeyStage) ---
+    @com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.READ_ONLY)
+    @Column(name = "later_since")
+    private LocalDateTime laterSince;
+
+    @com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.READ_ONLY)
+    @Column(name = "later_reason")
+    private String laterReason;
+
+    /** A lead that is converted, lost or cancelled is no longer waiting for a later follow-up. */
+    @PreUpdate
+    void leaveLaterWhenClosed() {
+        if (laterSince != null && (Boolean.TRUE.equals(isConverted)
+                || "Lost".equalsIgnoreCase(status) || "Cancelled".equalsIgnoreCase(status))) {
+            laterSince = null;
+            laterReason = null;
+        }
+    }
+
     // --- Conversion ---
     @Column(name = "is_converted", nullable = false)
     private Boolean isConverted = false;
 
-    /** Computed for the Leads list only (REQUIREMENT / COLLECTED / QUOTE / PROJECT / COMPLETED / LOST) — not stored. */
+    /** Computed for the Leads list only (REQUIREMENT / COLLECTED / QUOTE / LATER / PROJECT / COMPLETED / LOST) — not stored. */
     @Transient
     private String journeyStage;
 

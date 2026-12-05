@@ -90,7 +90,7 @@ export default function TodayPlan({ refreshKey }: { refreshKey?: number }) {
   // Only tasks the office assigned to me today (officeAssignedOn is null for ones I picked myself).
   const plan = useMemo(() => {
     const today = new Date().toLocaleDateString('en-CA');
-    return mine.filter(isActive)
+    return mine.filter((x) => isActive(x) && x.journeyStage !== 'LATER')
       .filter((x) => x.officeAssignedOn === today)
       .sort(planOrder);
   }, [mine]);

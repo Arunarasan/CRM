@@ -55,6 +55,10 @@ export const leadApi = {
 
   updateStatus: (id: number, status: string, remarks?: string) =>
     api.put(`/leads/${id}/status?status=${encodeURIComponent(status)}${remarks ? `&remarks=${encodeURIComponent(remarks)}` : ""}`),
+  /** Park under Later Follow-ups (or change the date / reason of a parked lead). */
+  moveToLater: (id: number, followUpDate: string, reason: string) =>
+    api.put<Lead>(`/leads/${id}/later`, { followUpDate, reason }),
+  backFromLater: (id: number) => api.delete<Lead>(`/leads/${id}/later`),
   assign: (id: number, userId: number, role: string) =>
     api.post(`/leads/${id}/assignments`, { userId, role }),
   assignTeam: (id: number, roles: Record<string, number>) => api.put(`/leads/${id}/team`, roles),

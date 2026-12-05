@@ -86,15 +86,17 @@ public class LeadSpecification {
 
     // ---------------------------------------------------------------- lead journey stage
     // Every lead sits in exactly one stage, worked out only from real records (never set by hand,
-    // except marking a lead Lost). First match wins: Lost > Project > Completed > Quote > Collected > New.
+    // except marking a lead Lost or parking it). First match wins:
+    // Lost > Project > Completed > Later Follow-ups > Quote > Collected > New.
     public static final String STAGE_REQUIREMENT = "REQUIREMENT";     // New: nothing collected yet
     public static final String STAGE_COLLECTED = "COLLECTED";         // any requirement info captured, no quotation
     public static final String STAGE_QUOTE = "QUOTE";                 // a quotation exists, no project yet
+    public static final String STAGE_LATER = "LATER";                 // parked by hand to follow up later
     public static final String STAGE_PROJECT = "PROJECT";             // a live project exists
     public static final String STAGE_COMPLETED = "COMPLETED";         // its project was completed (Complete / Handover)
     public static final String STAGE_LOST = "LOST";                   // marked Lost, or its project was cancelled
     public static final List<String> JOURNEY_STAGES = List.of(
-            STAGE_REQUIREMENT, STAGE_COLLECTED, STAGE_QUOTE, STAGE_PROJECT, STAGE_COMPLETED, STAGE_LOST);
+            STAGE_REQUIREMENT, STAGE_COLLECTED, STAGE_QUOTE, STAGE_LATER, STAGE_PROJECT, STAGE_COMPLETED, STAGE_LOST);
 
     private static final List<String> APPROVED_QUOTE_STATUSES = List.of("APPROVED", "CONVERTED");
     private static final List<String> ENDED_PROJECT_STATUSES = List.of("COMPLETED", "CANCELLED");
@@ -172,13 +174,17 @@ public class LeadSpecification {
             // A live project wins over an older completed one (repeat customer, new job).
             java.util.function.Supplier<Predicate> open = () ->
                     cb.and(cb.not(lost.get()), cb.not(completed.get()), cb.not(live.get()));
+            // Parked leads count only under Later Follow-ups until someone moves them back.
+            java.util.function.Supplier<Predicate> working = () ->
+                    cb.and(open.get(), cb.isNull(root.get("laterSince")));
             return switch (stage) {
+                case STAGE_LATER -> cb.and(open.get(), cb.isNotNull(root.get("laterSince")));
                 case STAGE_LOST -> lost.get();
                 case STAGE_PROJECT -> cb.and(cb.not(lost.get()), live.get());
                 case STAGE_COMPLETED -> cb.and(cb.not(lost.get()), cb.not(live.get()), completed.get());
-                case STAGE_QUOTE -> cb.and(open.get(), quoted.get());
-                case STAGE_COLLECTED -> cb.and(open.get(), cb.not(quoted.get()), collected.get());
-                case STAGE_REQUIREMENT -> cb.and(open.get(), cb.not(quoted.get()), cb.not(collected.get()));
+                case STAGE_QUOTE -> cb.and(working.get(), quoted.get());
+                case STAGE_COLLECTED -> cb.and(working.get(), cb.not(quoted.get()), collected.get());
+                case STAGE_REQUIREMENT -> cb.and(working.get(), cb.not(quoted.get()), cb.not(collected.get()));
                 default -> null;
             };
         };
