@@ -4,7 +4,7 @@ import { useParams, Link, useSearchParams, useNavigate } from "react-router-dom"
 import {
   ArrowLeft, CheckCircle2, MoreVertical, XCircle, Check, CalendarClock, CalendarPlus,
   LayoutGrid, ListChecks, Activity as ActivityIcon, FileText, Route, Clock, RotateCcw, Star,
-  ChevronDown, ChevronRight, ChevronUp, FolderKanban, UserPlus, Phone, MessageCircle, Mail, MapPin, Navigation,
+  ChevronDown, ChevronRight, ChevronUp, Undo2, FolderKanban, UserPlus, Phone, MessageCircle, Mail, MapPin, Navigation,
   NotebookPen, Trash2, Pencil, Crown, Tag, PhoneCall, XOctagon, UserCheck, Users, Package, ClipboardList, ClipboardCheck, Calculator, Rocket,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -27,6 +27,8 @@ import { SelectField, TextAreaField, selectClass } from "./leads/fields";
 import { useGoBack } from "@/hooks/useGoBack";
 import { useAuth } from "@/hooks/useAuth";
 import LeadFormDialog from "./leads/LeadFormDialog";
+import LaterFollowUpDialog from "./leads/LaterFollowUpDialog";
+import { apiError } from "@/lib/apiError";
 import ShareCatalogueDialog from "@/components/leads/ShareCatalogueDialog";
 import type { LeadManager } from "./leads/leadApi";
 import ConvertLeadDialog from "./leads/ConvertLeadDialog";
@@ -61,7 +63,7 @@ function normalizeTab(t: string) {
 
 /** Icon per lead stage — colours/labels come from JOURNEY_STAGE_META (shared with the Leads list). */
 const STAGE_ICONS: Record<JourneyStage, React.ElementType> = {
-  REQUIREMENT: PhoneCall, COLLECTED: ClipboardCheck, QUOTE: FileText, PROJECT: FolderKanban, COMPLETED: CheckCircle2, LOST: XOctagon,
+  REQUIREMENT: PhoneCall, COLLECTED: ClipboardCheck, QUOTE: FileText, LATER: CalendarClock, PROJECT: FolderKanban, COMPLETED: CheckCircle2, LOST: XOctagon,
 };
 
 const PILL = "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide";
@@ -97,6 +99,7 @@ export default function LeadProfile() {
   const [undoOpen, setUndoOpen] = useState(false);
   const [reopenOpen, setReopenOpen] = useState(false);
   const [winBackOpen, setWinBackOpen] = useState(false);
+  const [laterOpen, setLaterOpen] = useState(false);
   const [manager, setManager] = useState<LeadManager | null>(null);
   // Employees assigned to this lead's workflow tasks (Requirement → Site Visit → Quote …), de-duplicated.
   const [team, setTeam] = useState<{ id: string; name: string; role: string }[]>([]);
@@ -171,6 +174,11 @@ export default function LeadProfile() {
   const stageMeta = lead.journeyStage ? JOURNEY_STAGE_META[lead.journeyStage] : undefined;
   const StageIcon = lead.journeyStage ? STAGE_ICONS[lead.journeyStage] : Crown;
   const canReopen = isLost && lead.canReopen !== false;
+  const isParked = isOpen && !!lead.laterSince;
+  const backFromLater = () =>
+    leadApi.backFromLater(lead.id)
+      .then(() => { toast.success("Lead moved back"); fetchLead(); })
+      .catch((e) => toast.error(apiError(e, "Couldn't move the lead back.")));
   const project = lead.convertedToProject || journey.records.projects[0];
 
   const phone = lead.mobileNumber;
@@ -337,6 +345,12 @@ export default function LeadProfile() {
                   <DropdownMenuContent align="end">
                     <DropdownMenuItem onSelect={() => setAssignOpen(true)}><Check className="h-4 w-4 mr-2" /> Assign team</DropdownMenuItem>
                     <DropdownMenuItem onSelect={() => setActiveTab("activity")}><NotebookPen className="h-4 w-4 mr-2" /> Log call / follow-up</DropdownMenuItem>
+                    {!lead.isConverted && (
+                      <DropdownMenuItem onSelect={() => setLaterOpen(true)}>
+                        <CalendarClock className="h-4 w-4 mr-2" /> {isParked ? "Change follow-up date" : "Move to Later Follow-ups"}
+                      </DropdownMenuItem>
+                    )}
+                    {isParked && <DropdownMenuItem onSelect={backFromLater}><Undo2 className="h-4 w-4 mr-2" /> Move back</DropdownMenuItem>}
                     <DropdownMenuItem onSelect={() => setActiveTab("tasks")}><CalendarPlus className="h-4 w-4 mr-2" /> Add task</DropdownMenuItem>
                     <DropdownMenuItem onSelect={() => setConvertOpen(true)}><UserPlus className="h-4 w-4 mr-2" /> Convert to customer only</DropdownMenuItem>
                     <DropdownMenuSeparator />
@@ -465,6 +479,20 @@ export default function LeadProfile() {
       <div className="flex-1 overflow-y-auto scroll-smooth" onScroll={onContentScroll}>
         <div className="px-4 sm:px-6 lg:px-8 pt-3 pb-6">
           {isLost && <div className="mb-3"><LostBanner lead={lead} onPlan={() => setWinBackOpen(true)} /></div>}
+          {isParked && (
+            <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-orange-200 bg-orange-50 px-3 py-2 text-sm text-orange-900">
+              <CalendarClock className="h-4 w-4 shrink-0" />
+              <p className="min-w-0 flex-1">
+                <span className="font-semibold">Later follow-up{lead.nextFollowUpDate ? ` on ${formatDate(lead.nextFollowUpDate)}` : ""}</span>
+                {lead.laterReason ? ` · ${lead.laterReason}` : ""}
+              </p>
+              <Button size="sm" variant="outline" className="h-8 bg-white" onClick={() => setLaterOpen(true)}>Change date</Button>
+              <Button size="sm" variant="outline" className="h-8 bg-white" onClick={backFromLater}>Move back</Button>
+            </div>
+          )}
+          <LaterFollowUpDialog
+            target={laterOpen ? { id: lead.id, name: lead.name, followUpDate: lead.nextFollowUpDate, reason: lead.laterReason } : null}
+            onClose={() => setLaterOpen(false)} onSaved={fetchLead} />
 
             <TabsContent value="overview" className="mt-0">
               <OverviewTab lead={lead} users={users} canEdit={isOpen} onChanged={fetchLead} />

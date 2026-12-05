@@ -5,7 +5,7 @@ import {
   Search, Plus, Filter, LayoutGrid, List, Clock, Users, Sparkles,
   CheckCircle, XCircle, PhoneCall, FileText, FolderKanban, ClipboardCheck,
   Target, Mail, Phone, CalendarPlus, MoreVertical, ChevronLeft, ChevronRight,
-  RotateCcw, TrendingUp,
+  RotateCcw, TrendingUp, CalendarClock, Undo2,
   Wrench,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -19,6 +19,9 @@ import { useHoverInfo, InfoRow } from "@/components/ui/hover-info";
 import api from "@/lib/api";
 import { leadApi } from "./leads/leadApi";
 import LeadFormDialog from "./leads/LeadFormDialog";
+import LaterFollowUpDialog, { type LaterTarget } from "./leads/LaterFollowUpDialog";
+import { toast } from "@/components/ui/toast";
+import { apiError } from "@/lib/apiError";
 import { selectClass } from "./leads/fields";
 import { CATEGORY_GROUPS, categoryGroupOf, enquiryDetails, splitList } from "./leads/enquiry";
 import {
@@ -135,6 +138,16 @@ function LeadInfo({ l }: { l: Lead }) {
   );
 }
 
+// Stages a lead can be parked from; the board column labels double as droppable ids.
+const PARKABLE = ["REQUIREMENT", "COLLECTED", "QUOTE"];
+const LATER_COLUMN = JOURNEY_STAGE_META.LATER.label;
+const WORKING_COLUMNS = PARKABLE.map((k) => JOURNEY_STAGE_META[k as "QUOTE"].label);
+const parkedFor = (since?: string | null) => {
+  if (!since) return "";
+  const days = Math.floor((Date.now() - new Date(since).getTime()) / 86_400_000);
+  return days < 1 ? "parked today" : `parked ${days} day${days === 1 ? "" : "s"}`;
+};
+
 // Filters/search/page survive opening a lead and coming back (session-scoped).
 const LEADS_VIEW_KEY = "crm.leads.view";
 function loadLeadsView(): Record<string, any> {
@@ -161,6 +174,7 @@ export default function Leads() {
   const [showFilters, setShowFilters] = useState<boolean>(!!saved.showFilters);
   const [filters, setFilters] = useState<LeadFilters>({ ...EMPTY_FILTERS, ...(saved.filters || {}) });
   const [isAddOpen, setIsAddOpen] = useState(false);
+  const [laterFor, setLaterFor] = useState<LaterTarget | null>(null);
   const [period, setPeriod] = useState<PeriodKey>(saved.period || "MONTH");
   const [periodStats, setPeriodStats] = useState<LeadPeriodStats | null>(null);
   const [categories, setCategories] = useState<CatalogCategory[]>([]);
@@ -264,12 +278,28 @@ export default function Leads() {
     else fetchList();
   };
 
+  const backFromLater = (leadId: number) =>
+    leadApi.backFromLater(leadId)
+      .then(() => { toast.success("Lead moved back"); refresh(); })
+      .catch((e) => toast.error(apiError(e, "Couldn't move the lead back.")));
+
   const onDragEnd = (result: DropResult) => {
     if (!result.destination) return;
     const { source, destination, draggableId } = result;
     if (source.droppableId === destination.droppableId) return;
 
     const leadId = parseInt(draggableId, 10);
+    // Parking asks for a date and reason first, so the card only moves once that is saved.
+    if (destination.droppableId === LATER_COLUMN) {
+      if (!WORKING_COLUMNS.includes(source.droppableId)) return;
+      const card = board.find((c) => c.key === source.droppableId)?.leads.find((l) => l.id === leadId);
+      if (card && !card.isConverted) setLaterFor({ id: leadId, name: card.name });
+      return;
+    }
+    if (source.droppableId === LATER_COLUMN && WORKING_COLUMNS.includes(destination.droppableId)) {
+      backFromLater(leadId);
+      return;
+    }
     // Columns follow the lead's work automatically: only "mark Lost" or "reopen a Lost lead" is manual.
     const newStatus = BOARD_DROP_STATUS[destination.droppableId] ?? (source.droppableId === "Lost" ? "Follow-up" : undefined);
     if (!newStatus) return;
@@ -299,6 +329,7 @@ export default function Leads() {
     { label: "New", value: dashboard?.journeyStages?.REQUIREMENT, icon: Users, className: "bg-violet-100 text-violet-600", ring: "ring-violet-500 border-violet-500", patch: { journeyStage: "REQUIREMENT" }, hint: "Nothing collected yet" },
     { label: "Requirement Collected", sub: "Quote pending", value: dashboard?.journeyStages?.COLLECTED, icon: ClipboardCheck, className: "bg-blue-100 text-blue-600", ring: "ring-blue-500 border-blue-500", patch: { journeyStage: "COLLECTED" }, hint: "Some requirement info captured (task done, document, photo, measurement…) — no quote yet" },
     { label: "Quote Building", value: dashboard?.journeyStages?.QUOTE, icon: FileText, className: "bg-amber-100 text-amber-700", ring: "ring-amber-500 border-amber-500", patch: { journeyStage: "QUOTE" }, hint: "Quote or BOQ started, not approved yet" },
+    { label: "Later Follow-ups", value: dashboard?.journeyStages?.LATER, icon: CalendarClock, className: "bg-orange-100 text-orange-700", ring: "ring-orange-500 border-orange-500", patch: { journeyStage: "LATER" }, hint: "Moved here to follow up later — most overdue first" },
     { label: "Service Work", value: serviceCount, icon: Wrench, className: "bg-green-100 text-green-600", ring: "ring-green-500 border-green-500", patch: { enquiryType: "SERVICE" }, hint: "Leads enquiring about a service (not a product)" },
     { label: "Active Projects", value: dashboard?.journeyStages?.PROJECT, icon: FolderKanban, className: "bg-cyan-100 text-cyan-600", ring: "ring-cyan-500 border-cyan-500", patch: { journeyStage: "PROJECT" }, hint: "Converted to a project — work running" },
     { label: "Lost", value: dashboard?.journeyStages?.LOST, icon: XCircle, className: "bg-rose-100 text-rose-600", ring: "ring-rose-500 border-rose-500", patch: { journeyStage: "LOST" }, hint: "Marked Lost, or its project was cancelled" },
@@ -421,7 +452,14 @@ export default function Leads() {
     {
       key: "next", header: "Next Follow-up", cellClassName: "whitespace-nowrap text-sm", cell: (l) => {
         const t = followUpTone(l.nextFollowUpDate, l.nextFollowUpTime);
-        return <span className={t.className}>{t.label}</span>;
+        if (l.journeyStage !== "LATER") return <span className={t.className}>{t.label}</span>;
+        return (
+          <div className="max-w-[12rem]">
+            <div className={t.className}>{t.label}</div>
+            <div className="truncate text-xs text-foreground" title={l.laterReason || undefined}>{l.laterReason}</div>
+            <div className="text-xs text-muted-foreground">{parkedFor(l.laterSince)}</div>
+          </div>
+        );
       },
     },
     {
@@ -432,6 +470,18 @@ export default function Leads() {
               <PhoneCall className="h-4 w-4" />
             </Button>
           </a>
+          {!l.isConverted && PARKABLE.includes(l.journeyStage || "") && (
+            <Button variant="ghost" size="icon" className="h-8 w-8" title="Move to Later Follow-ups" aria-label="Move to Later Follow-ups"
+              onClick={() => setLaterFor({ id: l.id, name: l.name })}>
+              <CalendarClock className="h-4 w-4" />
+            </Button>
+          )}
+          {l.journeyStage === "LATER" && (
+            <Button variant="ghost" size="icon" className="h-8 w-8" title="Move back" aria-label="Move back"
+              onClick={() => backFromLater(l.id)}>
+              <Undo2 className="h-4 w-4" />
+            </Button>
+          )}
           <Link to={`/leads/${l.id}`}>
             <Button variant="ghost" size="icon" className="h-8 w-8" title="Schedule follow-up">
               <CalendarPlus className="h-4 w-4" />
@@ -528,7 +578,7 @@ export default function Leads() {
       </div>
 
       {/* KPI cards — double as quick-filter tabs */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-2">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7 gap-2">
         {stats.map((stat) => {
           const active = isStatActive(stat.patch);
           return (
@@ -692,6 +742,11 @@ export default function Leads() {
                                       </span>
                                       <span className="font-semibold text-foreground">{formatINR(card.estimatedBudget)}</span>
                                     </div>
+                                    {column.key === LATER_COLUMN && card.laterReason && (
+                                      <div className="mt-1.5 truncate rounded-md bg-orange-50 px-1.5 py-1 text-[11px] text-orange-800" title={card.laterReason}>
+                                        {card.laterReason}
+                                      </div>
+                                    )}
                                     {card.assignedToName && (
                                       <div className="mt-1.5 text-[11px] text-muted-foreground truncate">👤 {card.assignedToName}</div>
                                     )}
@@ -753,6 +808,21 @@ export default function Leads() {
                         {followUpTone(l.nextFollowUpDate, l.nextFollowUpTime).label}
                       </span>
                     </div>
+                    {l.journeyStage === "LATER" && (
+                      <div className="text-xs text-muted-foreground">
+                        <span className="text-foreground">{l.laterReason}</span> · {parkedFor(l.laterSince)}
+                      </div>
+                    )}
+                    {!l.isConverted && (PARKABLE.includes(l.journeyStage || "") || l.journeyStage === "LATER") && (
+                      <div onClick={(e) => e.stopPropagation()}>
+                        <Button type="button" variant="outline" size="sm" className="h-8 text-xs"
+                          onClick={() => l.journeyStage === "LATER" ? backFromLater(l.id) : setLaterFor({ id: l.id, name: l.name })}>
+                          {l.journeyStage === "LATER"
+                            ? <><Undo2 className="mr-1.5 h-3.5 w-3.5" /> Move back</>
+                            : <><CalendarClock className="mr-1.5 h-3.5 w-3.5" /> Follow up later</>}
+                        </Button>
+                      </div>
+                    )}
                     <div className="flex items-center gap-3 pt-1 border-t text-sm" onClick={(e) => e.stopPropagation()}>
                       <a href={`tel:${l.mobileNumber}`} className="flex items-center gap-1.5 text-muted-foreground hover:text-primary">
                         <Phone className="h-3.5 w-3.5" /> {l.mobileNumber}
@@ -883,6 +953,7 @@ export default function Leads() {
         </div>
       </FilterSheet>
 
+      <LaterFollowUpDialog target={laterFor} onClose={() => setLaterFor(null)} onSaved={refresh} />
       <LeadFormDialog
         open={isAddOpen}
         onOpenChange={setIsAddOpen}

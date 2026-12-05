@@ -225,6 +225,22 @@ public class LeadController {
                 leadService.updateLeadStatus(id, status, remarks, currentUserService.getCurrentUser()));
     }
 
+    /** Park under Later Follow-ups, or change the date / reason: body {followUpDate, reason}. */
+    @PutMapping("/{id}/later")
+    @PreAuthorize(WRITE)
+    public ResponseEntity<Lead> moveToLater(@PathVariable Long id, @RequestBody java.util.Map<String, String> body) {
+        String date = body.get("followUpDate");
+        return ResponseEntity.ok(leadService.moveToLater(id,
+                date == null || date.isBlank() ? null : java.time.LocalDate.parse(date),
+                body.get("reason"), currentUserService.getCurrentUser()));
+    }
+
+    @DeleteMapping("/{id}/later")
+    @PreAuthorize(WRITE)
+    public ResponseEntity<Lead> backFromLater(@PathVariable Long id) {
+        return ResponseEntity.ok(leadService.backFromLater(id, currentUserService.getCurrentUser()));
+    }
+
     @PutMapping("/{id}/stage")
     @PreAuthorize(WRITE)
     public ResponseEntity<Lead> updateLeadStage(@PathVariable Long id, @RequestParam String stage) {

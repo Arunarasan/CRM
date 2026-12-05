@@ -179,7 +179,7 @@ public class EmployeeTaskService {
 
         TodoFilter todo = new TodoFilter();
         List<Task> tasks = mine.stream().map(TaskAssignment::getTask).distinct()
-                .filter(todo::shows).collect(Collectors.toList());
+                .filter(todo::shows).filter(t -> isClosed(t) || !todo.parked(t)).collect(Collectors.toList());
         // Only ACTIVE work counts as due/overdue/upcoming/pending; submitted or closed work never does.
         java.util.Map<Long, String> myStatus = new HashMap<>();
         for (TaskAssignment a : mine) myStatus.putIfAbsent(a.getTask().getId(), a.getStatus());
@@ -808,6 +808,7 @@ public class EmployeeTaskService {
         return candidates.stream()
                 .filter(t -> !Boolean.TRUE.equals(t.getIsDeleted()))
                 .filter(todo::shows)
+                .filter(t -> !todo.parked(t))
                 .filter(t -> isUnassigned(t) || !isOnTask(t, employee))
                 .filter(t -> taskEligibilityService.isEligible(employee, t)
                         || (t.getProject() != null && myProjects.contains(t.getProject().getId())))
@@ -2504,6 +2505,14 @@ public class EmployeeTaskService {
         private final Map<Long, List<Task>> leadTasks = new HashMap<>();
 
         boolean shows(Task t) { return shows(t, false); }
+
+        /** A task of a lead parked under Later Follow-ups. */
+        boolean parked(Task t) {
+            if (t.getProject() != null || t.getLeadId() == null) return false;
+            com.arudra.crm.entity.Lead lead = leads.computeIfAbsent(t.getLeadId(),
+                    id -> leadRepository.findById(id).orElse(null));
+            return lead != null && lead.getLaterSince() != null;
+        }
 
         /** {@code assignedByOffice}: an admin put this task on the employee, so the 10% requirement hold-back doesn't apply. */
         boolean shows(Task t, boolean assignedByOffice) {

@@ -5,7 +5,7 @@ import { employeeTaskApi } from '@/api/employeeTaskApi';
 import { TaskCard as TaskCardType } from '@/types/employeeTask';
 import { runOrQueue } from '@/hooks/useOfflineQueue';
 import TaskCard from './components/TaskCard';
-import { LEAD_LANES, foldLeads, isActive } from './TaskList';
+import { LEAD_LANES, foldLeads, isActive, isParked } from './TaskList';
 import { useT, dateLocale, currentLang } from '@/i18n';
 
 // "Work" — only what is assigned to me (no pool), newest assignment first, with Lead / Project pills.
@@ -52,7 +52,7 @@ export default function WorkList() {
   const onComplete = (id: number) => withRefresh(() => runOrQueue({ method: 'post', url: `/employee-tasks/${id}/complete`, description: t('pw.tl.q.complete') }));
   const onExtend = (id: number) => withRefresh(() => employeeTaskApi.extendHold(id));
 
-  const open = mine.filter(isActive);
+  const open = mine.filter((x) => isActive(x) && !isParked(x));
   // Finished work: approved/closed (DONE) and submitted-awaiting-approval, newest completion first.
   const finished = mine.filter((x) => x.lifecycle === 'DONE' || x.lifecycle === 'SUBMITTED'
     || (!x.lifecycle && x.status === 'COMPLETED'));

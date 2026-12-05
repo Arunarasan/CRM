@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   Search, X, Flame, CalendarDays, Clock, AlertTriangle, CheckCircle2, Hand, PartyPopper,
-  FolderKanban, Users, ShoppingBag, ClipboardCheck, FileText, Wrench, Sparkles,
+  FolderKanban, Users, ShoppingBag, ClipboardCheck, FileText, Wrench, CalendarClock, Sparkles,
 } from 'lucide-react';
 import { employeeTaskApi } from '@/api/employeeTaskApi';
 import { TaskCard as TaskCardType } from '@/types/employeeTask';
@@ -18,12 +18,13 @@ import { JOURNEY_STAGE_META } from '@/pages/leads/constants';
 // is always first. All task logic (pick / start / pause / complete) is unchanged.
 type Tab = 'LEADS' | 'PROJECTS' | 'ORDERS';
 type View = 'ACTIVE' | 'AVAILABLE' | 'DONE';
-// Leads tab filter chips, same as the office's lead cards: three stages plus Service Work (an enquiry type).
-type Chip = 'ALL' | 'REQUIREMENT' | 'COLLECTED' | 'QUOTE' | 'SERVICE';
+// Leads tab filter chips, same as the office's lead cards: the stages plus Service Work (an enquiry type).
+type Chip = 'ALL' | 'REQUIREMENT' | 'COLLECTED' | 'QUOTE' | 'LATER' | 'SERVICE';
 const CHIPS: { key: Exclude<Chip, 'ALL'>; icon: React.ComponentType<{ className?: string }>; on: string }[] = [
   { key: 'REQUIREMENT', icon: Sparkles, on: 'border-violet-500 bg-violet-50 text-violet-700' },
   { key: 'COLLECTED', icon: ClipboardCheck, on: 'border-blue-500 bg-blue-50 text-blue-700' },
   { key: 'QUOTE', icon: FileText, on: 'border-amber-500 bg-amber-50 text-amber-800' },
+  { key: 'LATER', icon: CalendarClock, on: 'border-orange-500 bg-orange-50 text-orange-800' },
   { key: 'SERVICE', icon: Wrench, on: 'border-green-500 bg-green-50 text-green-700' },
 ];
 const inChip = (chip: Chip) => (t: TaskCardType) => {
@@ -71,6 +72,8 @@ export const foldLeads = (list: TaskCardType[]): TaskCardType[] => {
 const lifecycleOf = (t: TaskCardType) =>
   t.lifecycle ?? (t.status === 'COMPLETED' ? 'DONE' : t.status === 'CANCELLED' ? 'CANCELLED' : 'ACTIVE');
 export const isActive = (t: TaskCardType) => lifecycleOf(t) === 'ACTIVE';
+/** The office parked this lead under Later Follow-ups: not open work until it is moved back. */
+export const isParked = (t: TaskCardType) => t.journeyStage === 'LATER';
 const isSubmitted = (t: TaskCardType) => lifecycleOf(t) === 'SUBMITTED';
 
 /** Which urgency bucket an active task falls into. */
@@ -160,13 +163,16 @@ export default function TaskList() {
 
   // Per-tab counts for the tab bar (active work assigned to me).
   const activeMine = mine.filter(matches).filter(isActive);
-  const tabCount = (t: Tab) => activeMine.filter(inTab(t)).length;
-  const tabOverdue = (t: Tab) => activeMine.filter(inTab(t)).some((x) => bucket(x) === 'overdue');
+  const openMine = activeMine.filter((x) => !isParked(x));
+  const tabCount = (t: Tab) => openMine.filter(inTab(t)).length;
+  const tabOverdue = (t: Tab) => openMine.filter(inTab(t)).some((x) => bucket(x) === 'overdue');
 
   // Everything below is scoped to the selected tab.
   const fold = (l: TaskCardType[]) => (tab === 'LEADS' ? foldLeads(l) : l);
   // Stage / Service chips filter whole leads, after the one-card-per-lead fold.
-  const pick = (l: TaskCardType[]) => (tab === 'LEADS' ? l.filter(inChip(chip)) : l);
+  // Parked leads' active work shows only under the Later Follow-ups chip.
+  const unparked = (c: Chip, l: TaskCardType[]) => (c === 'LATER' ? l : l.filter((x) => !(isActive(x) && isParked(x))));
+  const pick = (l: TaskCardType[]) => (tab === 'LEADS' ? unparked(chip, l.filter(inChip(chip))) : l);
   const baseActive = fold(activeMine.filter(inTab(tab)));
   const baseAvailable = fold(pool.filter(matches).filter(inTab(tab)).sort(byPlanRank));
   const baseCompleted = fold(mine.filter(matches).filter((t) => lifecycleOf(t) === 'DONE').filter(inTab(tab)));
@@ -177,7 +183,7 @@ export default function TaskList() {
   const submitted = pick(baseSubmitted);
   // Chip counts follow the selected view (Active / Available / Done), like the office cards follow their list.
   const viewList = view === 'ACTIVE' ? baseActive : view === 'AVAILABLE' ? baseAvailable : baseCompleted;
-  const chipCount = (c: Chip) => viewList.filter(inChip(c)).length;
+  const chipCount = (c: Chip) => unparked(c, viewList.filter(inChip(c))).length;
   const overdue = active.filter((t) => bucket(t) === 'overdue').sort(byPlanRank);
   const now = active.filter((t) => bucket(t) === 'now').sort(byPlanRank);
   const today = active.filter((t) => bucket(t) === 'today').sort(byPlanRank);

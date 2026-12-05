@@ -304,6 +304,9 @@ export interface Lead {
   lastContactAt?: string;
   followUpCount?: number;
   isConverted: boolean;
+  /** Set while the lead is parked under Later Follow-ups. */
+  laterSince?: string | null;
+  laterReason?: string | null;
   /** Computed on the list: which stage card the lead sits in. */
   journeyStage?: JourneyStage;
   /** In Quote Building with an approved quote — not converted to a project yet. */
@@ -358,6 +361,7 @@ export interface LeadCard {
   assignedToId?: number;
   assignedToName?: string;
   isConverted?: boolean;
+  laterReason?: string | null;
 }
 
 export interface BoardColumn {
@@ -385,8 +389,8 @@ export interface DashboardMetrics {
   todaySiteVisits: number;
   todayMeasurements: number;
   quotationPending: number;
-  /** Lead journey stage -> count: REQUIREMENT, COLLECTED, QUOTE, PROJECT, COMPLETED, LOST. */
-  journeyStages?: Record<"REQUIREMENT" | "COLLECTED" | "QUOTE" | "PROJECT" | "COMPLETED" | "LOST", number>;
+  /** Lead journey stage -> count: REQUIREMENT, COLLECTED, QUOTE, LATER, PROJECT, COMPLETED, LOST. */
+  journeyStages?: Record<"REQUIREMENT" | "COLLECTED" | "QUOTE" | "LATER" | "PROJECT" | "COMPLETED" | "LOST", number>;
   conversionRate: string;
 }
 
@@ -400,13 +404,14 @@ export interface LeadPeriodStats {
   conversionRatePercent: number; // e.g. 42.5
 }
 
-export type JourneyStage = "REQUIREMENT" | "COLLECTED" | "QUOTE" | "PROJECT" | "COMPLETED" | "LOST";
+export type JourneyStage = "REQUIREMENT" | "COLLECTED" | "QUOTE" | "LATER" | "PROJECT" | "COMPLETED" | "LOST";
 
 /** Label + pill colours for each journey stage — matches the Leads page stage cards. */
 export const JOURNEY_STAGE_META: Record<JourneyStage, { label: string; className: string }> = {
   REQUIREMENT: { label: "New", className: "bg-violet-100 text-violet-700" },
   COLLECTED: { label: "Requirement Collected", className: "bg-blue-100 text-blue-700" },
   QUOTE: { label: "Quote Building", className: "bg-amber-100 text-amber-800" },
+  LATER: { label: "Later Follow-ups", className: "bg-orange-100 text-orange-800" },
   PROJECT: { label: "Active Project", className: "bg-cyan-100 text-cyan-700" },
   COMPLETED: { label: "Project Completed", className: "bg-green-100 text-green-700" },
   LOST: { label: "Lost", className: "bg-rose-100 text-rose-700" },
@@ -430,7 +435,7 @@ export interface LeadFilters {
   category: string;    // requirementCategory
   product: string;     // one entry of requirementProduct
   service: string;     // one entry of requirementService
-  journeyStage: string; // REQUIREMENT | COLLECTED | QUOTE | PROJECT | COMPLETED | LOST, or comma-joined — the stage cards
+  journeyStage: string; // REQUIREMENT | COLLECTED | QUOTE | LATER | PROJECT | COMPLETED | LOST, or comma-joined — the stage cards
   categoryGroup: string; // CategoryGroupKey from leads/enquiry — expanded to categoryIn/NotIn for the API
 }
 

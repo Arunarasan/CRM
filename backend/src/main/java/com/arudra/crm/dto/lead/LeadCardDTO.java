@@ -30,6 +30,7 @@ public class LeadCardDTO {
     private Long assignedToId;
     private String assignedToName;
     private Boolean isConverted;
+    private String laterReason;
 
     public static LeadCardDTO from(Lead lead) {
         LeadCardDTO dto = new LeadCardDTO();
@@ -51,6 +52,7 @@ public class LeadCardDTO {
         dto.setLastContactAt(lead.getLastContactAt());
         dto.setCreatedAt(lead.getCreatedAt());
         dto.setIsConverted(lead.getIsConverted());
+        dto.setLaterReason(lead.getLaterReason());
         if (lead.getAssignedSalesExecutive() != null) {
             dto.setAssignedToId(lead.getAssignedSalesExecutive().getId());
             dto.setAssignedToName(lead.getAssignedSalesExecutive().getName());
