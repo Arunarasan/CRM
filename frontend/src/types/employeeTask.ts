@@ -165,6 +165,8 @@ export interface CommentSummary {
   authorName: string | null;
   role: string | null;
   createdAt: string;
+  /** @mentioned user ids, comma-separated. */
+  mentionedUserIds?: string | null;
 }
 
 export interface AttachmentSummary {
@@ -431,6 +433,8 @@ export interface TaskDetail extends Omit<TaskCard, 'closedByOffice'> {
   team: AssignmentSummary[];
   checklist: Checklist[];
   comments: CommentSummary[];
+  /** Who can be @mentioned in this task's team chat. */
+  mentionable?: { userId: number; name: string }[];
   attachments: AttachmentSummary[];
   progress: ProgressSummary[];
   issues: IssueSummary[];

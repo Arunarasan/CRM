@@ -122,13 +122,68 @@ public class ProjectController {
         return ResponseEntity.ok(projectPeopleService.people(id));
     }
 
-    /** Add a person or change their role: body {userId, role: PROJECT_MANAGER|ASSISTANT_MANAGER|MEMBER}. */
+    public static class PersonRequest {
+        public Long userId;
+        public String role;
+        /** For a manager role: also put them on the work task (incentive and team chat). */
+        public Boolean includeInWork;
+        /** Present only when an admin changed the amounts. */
+        public SplitRequest split;
+        public String message;
+        public java.util.List<Long> mentionUserIds;
+    }
+
+    public static class SplitRequest {
+        public java.math.BigDecimal pool;
+        public java.util.List<ShareRequest> shares;
+
+        com.arudra.crm.service.ProjectPeopleService.SplitChange toChange() {
+            Map<Long, java.math.BigDecimal> fixed = new java.util.LinkedHashMap<>();
+            if (shares != null) shares.forEach(s -> fixed.put(s.userId, s.amount));
+            return new com.arudra.crm.service.ProjectPeopleService.SplitChange(pool, fixed);
+        }
+    }
+
+    public static class ShareRequest {
+        public Long userId;
+        public java.math.BigDecimal amount;
+    }
+
+    private static boolean isAdmin() {
+        var auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+        return auth != null && auth.getAuthorities().stream().anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()));
+    }
+
+    /** Add a person or change their role (PROJECT_MANAGER|ASSISTANT_MANAGER|MEMBER). Only an admin may set amounts. */
     @PutMapping("/{id}/people")
     @PreAuthorize(WRITE)
-    public ResponseEntity<java.util.List<Map<String, Object>>> setPerson(@PathVariable Long id, @RequestBody Map<String, Object> body) {
-        projectPeopleService.setRole(id, Long.valueOf(String.valueOf(body.get("userId"))),
-                body.get("role") == null ? null : String.valueOf(body.get("role")), currentUserService.getCurrentUser());
+    public ResponseEntity<java.util.List<Map<String, Object>>> setPerson(@PathVariable Long id, @RequestBody PersonRequest body) {
+        if (body.split != null && !isAdmin()) {
+            throw new org.springframework.security.access.AccessDeniedException("Only an admin can change incentive amounts.");
+        }
+        projectPeopleService.addPerson(id, body.userId, body.role, Boolean.TRUE.equals(body.includeInWork),
+                body.split == null ? null : body.split.toChange(), body.message, body.mentionUserIds,
+                currentUserService.getCurrentUser());
         return ResponseEntity.ok(projectPeopleService.people(id));
+    }
+
+    @Autowired
+    private com.arudra.crm.service.ProjectIncentiveSplitService incentiveSplitService;
+
+    /** The project incentive and who gets what; addUserId previews the team with that person added. */
+    @GetMapping("/{id}/incentive-split")
+    @PreAuthorize(READ)
+    public ResponseEntity<Map<String, Object>> incentiveSplit(@PathVariable Long id,
+                                                              @RequestParam(required = false) Long addUserId) {
+        return ResponseEntity.ok(incentiveSplitService.view(id, addUserId));
+    }
+
+    @PutMapping("/{id}/incentive-split")
+    @PreAuthorize(SETTLE)
+    public ResponseEntity<Map<String, Object>> saveIncentiveSplit(@PathVariable Long id, @RequestBody SplitRequest body) {
+        var change = body.toChange();
+        incentiveSplitService.save(id, change.pool(), change.fixed(), currentUserService.getCurrentUser());
+        return ResponseEntity.ok(incentiveSplitService.view(id, null));
     }
 
     @DeleteMapping("/{id}/people/{userId}")

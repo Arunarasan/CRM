@@ -158,7 +158,7 @@ export default function WorkProgressTab({ projectId, onChanged, jobInfo }: { pro
         {view === 'chat' && activeTask && (
           taskDetail && taskDetail.id === activeTask.id ? (
             <TeamChat taskId={activeTask.id} comments={taskDetail.comments} onPosted={loadTaskDetail}
-              locked={['COMPLETED', 'CANCELLED'].includes(taskDetail.status)} myId={taskDetail.viewerId}
+              locked={['COMPLETED', 'CANCELLED'].includes(taskDetail.status)} myId={taskDetail.viewerId} mentionable={taskDetail.mentionable}
               tag={chatTag} onClearTag={() => setChatTag(null)}
               tagOptions={split && chatTask === 'installation'
                 ? board.install.map((c) => ({ label: c.category }))

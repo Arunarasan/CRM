@@ -916,10 +916,12 @@ public class PayrollService {
         return rec;
     }
 
+    @Autowired private ProjectIncentiveSplitService incentiveSplit;
+
     /** One-line reason the project incentive is zero for this employee and month. */
     private String projectReason(Employee employee, YearMonth ym) {
-        BigDecimal pool = settingAmount(K_PROJECT_INCENTIVE);
-        if (pool.signum() <= 0) return "Projects: per-project amount is 0 in Pay rules.";
+        if (settingAmount(K_PROJECT_INCENTIVE).signum() <= 0 && !incentiveSplit.hasProjectPools())
+            return "Projects: per-project amount is 0 in Pay rules.";
         if (!lineOn(PayslipSettingsService.PROJECT_INCENTIVE)) return "Projects: the line is switched off in Payslip settings.";
         User u = employee.getEmail() == null ? null : userRepository.findByEmail(employee.getEmail()).orElse(null);
         if (u == null) return "Projects: no login found for the employee's email.";
@@ -1132,7 +1134,7 @@ public class PayrollService {
         BigDecimal projRate = settingAmount(K_PROJECT_INCENTIVE);
         int projPaid = 0, projPending = 0;
         BigDecimal projPaidAmt = BigDecimal.ZERO, projPendingAmt = BigDecimal.ZERO;
-        for (ProjectShare x : projectShares(employee, u, projRate)) {
+        for (ProjectShare x : projectShares(employee, u)) {
             if (ym != null && !ym.equals(x.month())) continue;
             if (x.paid()) { projPaid++; projPaidAmt = projPaidAmt.add(x.amount()); }
             else { projPending++; projPendingAmt = projPendingAmt.add(x.amount()); }
@@ -1220,7 +1222,7 @@ public class PayrollService {
      * Every project incentive of this employee, paid or still due. A paid one is dated by when the project was
      * earned, not by the payslip that paid it, so a catch-up payment never inflates a later month.
      */
-    private List<ProjectShare> projectShares(Employee employee, User u, BigDecimal rate) {
+    private List<ProjectShare> projectShares(Employee employee, User u) {
         Map<Long, ProjectShare> out = new LinkedHashMap<>();
         jdbc.query("SELECT project_id, amount, created_at FROM project_completion_incentives WHERE employee_id = ?", rs -> {
             Long pid = rs.getLong("project_id");
@@ -1235,12 +1237,12 @@ public class PayrollService {
             ProjectShare x = en.getValue();
             if (earned != null) en.setValue(new ProjectShare(x.projectId(), earned, x.amount(), true));
         }
-        if (u != null && rate.signum() > 0) {
+        if (u != null) {
             for (Map.Entry<Long, YearMonth> en : projectIncentiveMonths(u).entrySet()) {
                 if (out.containsKey(en.getKey()) || !payable(en.getValue())) continue;
-                Set<Long> team = projectParticipantUserIds(en.getKey());
-                if (!team.contains(u.getId())) continue;
-                out.put(en.getKey(), new ProjectShare(en.getKey(), en.getValue(), projectShare(rate, team.size()), false));
+                BigDecimal share = incentiveSplit.split(en.getKey()).amountFor(u.getId());
+                if (share.signum() <= 0) continue;
+                out.put(en.getKey(), new ProjectShare(en.getKey(), en.getValue(), share, false));
             }
         }
         return new ArrayList<>(out.values());
@@ -1278,7 +1280,7 @@ public class PayrollService {
         List<Map<String, Object>> items = new ArrayList<>();
         if (projects) {
             Set<Long> counted = new HashSet<>();
-            for (ProjectShare x : projectShares(employee, u, settingAmount(K_PROJECT_INCENTIVE))) {
+            for (ProjectShare x : projectShares(employee, u)) {
                 counted.add(x.projectId());
                 Project p = projectRepository.findById(x.projectId()).orElse(null);
                 if (p == null) continue;
@@ -1506,22 +1508,6 @@ public class PayrollService {
     private static final Set<String> PROJECT_REWARD_TASKS = Set.of("TT_PM_EXECUTION", "TT_PM_INSTALLATION");
 
     /**
-     * Users who took part in the project's Execution or Installation task (a live assignment on either).
-     * The project reward pool is split equally across them.
-     */
-    private Set<Long> projectParticipantUserIds(Long projectId) {
-        Set<Long> ids = new LinkedHashSet<>();
-        for (TaskAssignment a : taskAssignmentRepository.findByTaskProjectId(projectId)) {
-            Task t = a.getTask();
-            if (t == null || Boolean.TRUE.equals(t.getIsDeleted()) || t.getTaskTemplate() == null
-                    || !PROJECT_REWARD_TASKS.contains(t.getTaskTemplate().getCode())) continue;
-            if ("CANCELLED".equals(a.getStatus()) || "REJECTED".equals(a.getStatus())) continue;
-            if (a.getEmployee() != null) ids.add(a.getEmployee().getId());
-        }
-        return ids;
-    }
-
-    /**
      * Month a project's incentive was earned: when all its Execution / Installation tasks are completed, or when
      * the project itself is completed, whichever came first. Null while neither has happened.
      */
@@ -1583,45 +1569,29 @@ public class PayrollService {
      */
     @Transactional(readOnly = true)
     public List<Map<String, Object>> projectIncentiveBreakdown(Long projectId) {
-        BigDecimal pool = settingAmount(K_PROJECT_INCENTIVE);
-        Set<Long> team = projectParticipantUserIds(projectId);
-        BigDecimal share = projectShare(pool, team.size());
         List<Map<String, Object>> rows = new ArrayList<>();
-        for (Long uid : team) {
-            User u = userRepository.findById(uid).orElse(null);
+        for (Map.Entry<Long, ProjectIncentiveSplitService.Share> en : incentiveSplit.split(projectId).shares().entrySet()) {
+            User u = userRepository.findById(en.getKey()).orElse(null);
             if (u == null) continue;
-            Employee e = u.getEmail() == null ? null : employeeRepository.findByEmailIgnoreCaseAndIsDeletedFalse(u.getEmail()).orElse(null);
             YearMonth earned = projectIncentiveMonths(u).get(projectId);
-            boolean paid = false;
-            if (e != null) {
-                Integer n = jdbc.queryForObject(
-                        "SELECT COUNT(*) FROM project_completion_incentives WHERE project_id = ? AND employee_id = ?",
-                        Integer.class, projectId, e.getId());
-                paid = n != null && n > 0;
-            }
             Map<String, Object> m = new LinkedHashMap<>();
-            m.put("userId", uid);
-            m.put("amount", share);
-            m.put("state", paid ? "PAID" : earned != null ? "EARNED" : "WAITING");
+            m.put("userId", en.getKey());
+            m.put("amount", en.getValue().amount());
+            m.put("fixed", en.getValue().fixed());
+            m.put("state", en.getValue().paid() ? "PAID" : earned != null ? "EARNED" : "WAITING");
             m.put("month", earned == null ? null : earned.toString());
             rows.add(m);
         }
         return rows;
     }
 
-    /** One participant's equal share of the per-project reward pool. */
-    private static BigDecimal projectShare(BigDecimal pool, int participants) {
-        return participants <= 0 ? BigDecimal.ZERO : pool.divide(BigDecimal.valueOf(participants), 2, RoundingMode.HALF_UP);
-    }
-
     /**
      * Pays each project earned this month (its Execution / Installation tasks completed, or the project
-     * completed) from the pool the admin set in Pay rules, split equally among the employees on its team.
+     * completed) as {@link ProjectIncentiveSplitService} divides it among the employees on its team.
      * Each (project, employee) is paid once, ever.
      */
     private BigDecimal addProjectIncentiveLine(Employee employee, SalaryRecord rec, YearMonth ym) {
-        BigDecimal pool = settingAmount(K_PROJECT_INCENTIVE);
-        if (!lineOn(PayslipSettingsService.PROJECT_INCENTIVE) || pool.signum() <= 0 || employee.getEmail() == null) return BigDecimal.ZERO;
+        if (!lineOn(PayslipSettingsService.PROJECT_INCENTIVE) || employee.getEmail() == null) return BigDecimal.ZERO;
         User u = userRepository.findByEmail(employee.getEmail()).orElse(null);
         if (u == null) return BigDecimal.ZERO;
         List<BigDecimal> shares = new ArrayList<>();
@@ -1629,13 +1599,12 @@ public class PayrollService {
             if (!dueOnPayslip(en.getValue(), ym)) continue;
             Project p = projectRepository.findById(en.getKey()).orElse(null);
             if (p == null || Boolean.TRUE.equals(p.getIsDeleted()) || "CANCELLED".equalsIgnoreCase(p.getStatus())) continue;
-            Set<Long> team = projectParticipantUserIds(p.getId());
-            if (!team.contains(u.getId())) continue;
+            BigDecimal share = incentiveSplit.split(p.getId()).amountFor(u.getId());
+            if (share.signum() <= 0) continue;
             Integer already = jdbc.queryForObject(
                     "SELECT COUNT(*) FROM project_completion_incentives WHERE project_id = ? AND employee_id = ?",
                     Integer.class, p.getId(), employee.getId());
             if (already != null && already > 0) continue;
-            BigDecimal share = projectShare(pool, team.size());
             jdbc.update("INSERT INTO project_completion_incentives (project_id, employee_id, salary_record_id, amount) VALUES (?,?,?,?)",
                     p.getId(), employee.getId(), rec.getId(), share);
             shares.add(share);
@@ -1706,14 +1675,13 @@ public class PayrollService {
      */
     public void notifyProjectIncentive(Project p) {
         try {
-            BigDecimal pool = settingAmount(K_PROJECT_INCENTIVE);
-            if (!lineOn(PayslipSettingsService.PROJECT_INCENTIVE) || pool.signum() <= 0) return;
-            Set<Long> team = projectParticipantUserIds(p.getId());
-            if (team.isEmpty()) return;
-            BigDecimal share = projectShare(pool, team.size());
+            if (!lineOn(PayslipSettingsService.PROJECT_INCENTIVE)) return;
+            ProjectIncentiveSplitService.Split split = incentiveSplit.split(p.getId());
             YearMonth ym = p.getActualCompletionDate() != null ? YearMonth.from(p.getActualCompletionDate()) : YearMonth.now();
             String month = ym.getMonth().getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.ENGLISH) + " " + ym.getYear();
-            for (Long uid : team) {
+            for (Long uid : split.shares().keySet()) {
+                BigDecimal share = split.amountFor(uid);
+                if (share.signum() <= 0) continue;
                 User u = userRepository.findById(uid).orElse(null);
                 if (u == null || u.getEmail() == null) continue;
                 Employee e = employeeRepository.findByEmailIgnoreCaseAndIsDeletedFalse(u.getEmail()).orElse(null);

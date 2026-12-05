@@ -18,6 +18,9 @@ public class TaskService {
     private LeadService leadService;
 
     @Autowired
+    private TaskMentionService mentionService;
+
+    @Autowired
     private TaskRepository taskRepository;
     
     @Autowired
@@ -295,7 +298,9 @@ public class TaskService {
         Task task = getTaskById(taskId);
         comment.setTask(task);
         comment.setAuthor(user);
+        comment.setMentionedUserIds(mentionService.clean(task, comment.getMentionedUserIds()));
         TaskComment saved = commentRepository.save(comment);
+        mentionService.notifyMentioned(task, saved, user);
         // A note on a lead's task also lands in the lead's Notes, so the office sees it on the lead page.
         if (task.getLeadId() != null && comment.getContent() != null && !comment.getContent().isBlank()) {
             try {

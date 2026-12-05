@@ -36,6 +36,9 @@ public class TaskComment extends BaseEntity {
     @Column(name = "tag_label", length = 255)
     private String tagLabel; // human label of that tag — product or installation category
 
+    @Column(name = "mentioned_user_ids", length = 500)
+    private String mentionedUserIds; // @mentioned team members, comma-separated user ids
+
     @Column(name = "has_attachments")
     private Boolean hasAttachments = false;
 

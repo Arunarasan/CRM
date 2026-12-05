@@ -26,6 +26,8 @@ public class ProjectPeopleService {
     @Autowired private UserRepository userRepository;
     @Autowired private ProjectService projectService;
     @Autowired private EmployeeTaskService employeeTaskService;
+    @Autowired private ProjectIncentiveSplitService incentiveSplit;
+    @Autowired private TaskService taskService;
 
     private static boolean closed(Task t) {
         return "COMPLETED".equals(t.getStatus()) || "CANCELLED".equals(t.getStatus());
@@ -90,6 +92,35 @@ public class ProjectPeopleService {
         if (MEMBER.equals(r)) employeeTaskService.addProjectMember(projectId, userId, by);
     }
 
+    public record SplitChange(java.math.BigDecimal pool, Map<Long, java.math.BigDecimal> fixed) {}
+
+    /**
+     * Add a person in one step: their role, whether they join the shared work task (and so the incentive and
+     * team chat), the admin's incentive split, and an optional team-chat message that mentions them.
+     * {@code split} is null when the amounts weren't touched.
+     */
+    @Transactional
+    public void addPerson(Long projectId, Long userId, String role, boolean includeInWork, SplitChange split,
+                          String message, List<Long> mentionUserIds, User by) {
+        setRole(projectId, userId, role, by);
+        if (includeInWork && role != null && !MEMBER.equalsIgnoreCase(role)) {
+            employeeTaskService.addProjectMember(projectId, userId, by);
+        }
+        if (split != null) incentiveSplit.save(projectId, split.pool(), split.fixed(), by);
+        if (message == null || message.isBlank()) return;
+
+        User added = userRepository.findById(userId).orElseThrow(() -> new RuntimeException("Employee not found"));
+        Set<Long> mentions = new LinkedHashSet<>();
+        mentions.add(userId);
+        if (mentionUserIds != null) mentions.addAll(mentionUserIds);
+        String text = message.trim();
+        if (!text.contains("@" + added.getName())) text = "@" + added.getName() + " " + text;
+        TaskComment note = new TaskComment();
+        note.setContent(text);
+        note.setMentionedUserIds(mentions.stream().map(String::valueOf).collect(java.util.stream.Collectors.joining(",")));
+        taskService.addComment(employeeTaskService.sharedProjectTask(projectId).getId(), note, by);
+    }
+
     /** Take a person off the project: clears their manager role and unassigns their open tasks. */
     @Transactional
     public int remove(Long projectId, Long userId) {
@@ -99,6 +130,7 @@ public class ProjectPeopleService {
         if (userId.equals(pm) || userId.equals(am)) {
             projectService.assignTeam(projectId, userId.equals(pm) ? null : pm, userId.equals(am) ? null : am);
         }
+        incentiveSplit.clearShare(projectId, userId);
         int removed = 0;
         for (Task t : taskRepository.findByProjectId(projectId)) {
             if (Boolean.TRUE.equals(t.getIsDeleted()) || closed(t)) continue;

@@ -150,7 +150,7 @@ export default function ProjectWorkTaskView({ task, editable, locked, onReload, 
 
       {tab === 'chat' && (
         <TeamChat taskId={task.id} comments={task.comments} onPosted={onReload} locked={locked}
-          tag={chatTag} onClearTag={() => setChatTag(null)} tagOptions={tagOptions} myId={task.viewerId} />
+          tag={chatTag} onClearTag={() => setChatTag(null)} tagOptions={tagOptions} myId={task.viewerId} mentionable={task.mentionable} />
       )}
 
       {tab === 'history' && <WorkHistoryList events={events} />}
