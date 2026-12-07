@@ -36,6 +36,13 @@ const rows: Rows = {
   'pw.grn.receiveApprove': ['Receive & Approve', 'प्राप्त करें और स्वीकृत करें', 'பெற்று அங்கீகரி', 'స్వీకరించి ఆమోదించండి'],
 
   // goods delivery view (also used on the admin Orders page)
+  'pw.gd.selectAll': ['Select all', 'सभी चुनें', 'அனைத்தையும் தேர்ந்தெடு', 'అన్నీ ఎంచుకోండి'],
+  'pw.gd.notReady': ['Not ready', 'तैयार नहीं', 'தயாராகவில்லை', 'సిద్ధంగా లేదు'],
+  'pw.gd.delivered': ['Delivered', 'डिलीवर हुआ', 'வழங்கப்பட்டது', 'డెలివరీ అయింది'],
+  'pw.gd.partOf': ['{{done}} of {{total}} delivered', '{{total}} में से {{done}} डिलीवर', '{{total}} இல் {{done}} வழங்கப்பட்டது', '{{total}} లో {{done}} డెలివరీ అయ్యాయి'],
+  'pw.gd.payLater': ['More products are still to go — any balance can be collected with the last ones.', 'और सामान अभी बाकी है — शेष राशि आखिरी सामान के साथ ली जा सकती है।', 'இன்னும் பொருட்கள் உள்ளன — மீதித் தொகையை கடைசிப் பொருட்களுடன் வசூலிக்கலாம்.', 'ఇంకా వస్తువులు ఉన్నాయి — మిగిలిన మొత్తాన్ని చివరి వస్తువులతో వసూలు చేయవచ్చు.'],
+  'pw.gd.overDue': ['Only {{amount}} is due.', 'केवल {{amount}} बाकी है।', '{{amount}} மட்டுமே நிலுவை.', '{{amount}} మాత్రమే బాకీ ఉంది.'],
+  'pw.gd.deliverReady': ['Deliver ready products ({{n}})', 'तैयार सामान डिलीवर करें ({{n}})', 'தயாரான பொருட்களை வழங்கு ({{n}})', 'సిద్ధంగా ఉన్నవి డెలివరీ చేయండి ({{n}})'],
   'pw.gd.method.CASH': ['Cash', 'नकद', 'பணம்', 'నగదు'],
   'pw.gd.method.UPI': ['UPI', 'UPI', 'UPI', 'UPI'],
   'pw.gd.method.CARD': ['Card', 'कार्ड', 'கார்டு', 'కార్డ్'],

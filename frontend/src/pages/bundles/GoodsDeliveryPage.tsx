@@ -12,7 +12,7 @@ export default function GoodsDeliveryPage() {
           <ChevronLeft className="h-4 w-4" /> Orders
         </Link>
         <h1 className="text-xl font-bold text-slate-900">Goods Delivery</h1>
-        <p className="text-sm text-slate-500">Deliver completed orders to the customer and collect the pending amount. An order still in process can be delivered with a remark.</p>
+        <p className="text-sm text-slate-500">Deliver a whole order or only the ready products. The full pending amount is needed with the last ones; a product not ready needs a remark.</p>
       </div>
       <div className="rounded-2xl border bg-white">
         <GoodsDeliveryView loadOrders={bundleApi.deliveries} deliver={bundleApi.deliver} />

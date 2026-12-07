@@ -7,6 +7,7 @@ import { CheckCircle2, Package } from 'lucide-react';
 import { employeeTaskApi } from '@/api/employeeTaskApi';
 import ImageCaptureField from '@/components/ImageCaptureField';
 import type { InstallOrderInfo } from '@/types/employeeTask';
+import ProductPicker from '@/components/bundles/ProductPicker';
 import { useT, rich } from '@/i18n';
 
 const PAY_METHODS = ['CASH', 'UPI', 'CARD', 'BANK_TRANSFER'];
@@ -50,15 +51,19 @@ export function InstallOrderCard({ info }: { info: InstallOrderInfo }) {
 }
 
 /**
- * Installer on site: collect what is still owed (installers may take payment), then mark the orders
- * installed — that hands them over and closes this task. The full balance must be collected; leaving
- * money due needs a manager.
+ * Installer on site: tick the products fitted (all the ready ones by default), collect money, mark them
+ * installed. The task closes with the last product, which needs the full balance (leaving money due
+ * needs a manager).
  */
 export default function MarkInstalledSheet({ taskId, info, open, onOpenChange, onDone }: {
   taskId: number; info: InstallOrderInfo; open: boolean; onOpenChange: (open: boolean) => void; onDone: () => void;
 }) {
   const { t } = useT();
   const due = Number(info.balanceDue ?? 0);
+  const items = info.items ?? [];
+  const pending = items.filter((i) => !i.delivered);
+  const [picked, setPicked] = useState<Set<number>>(new Set());
+  const last = picked.size >= pending.length + (info.otherPendingOnBill ?? 0);
   const [amount, setAmount] = useState('');
   const [method, setMethod] = useState('CASH');
   const [to, setTo] = useState('');
@@ -67,7 +72,10 @@ export default function MarkInstalledSheet({ taskId, info, open, onOpenChange, o
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
-  useEffect(() => { if (open) { setAmount(due > 0 ? String(due) : ''); setError(''); } }, [open, due]);
+  useEffect(() => {
+    if (open) { setPicked(new Set((info.items ?? []).filter((i) => i.ready).map((i) => i.id))); setError(''); }
+  }, [open, info]);
+  useEffect(() => { if (open) setAmount(last && due > 0 ? String(due) : ''); }, [open, last, due]);
 
   const paying = Math.max(0, Number(amount) || 0);
   const left = Math.max(0, Math.round((due - paying) * 100) / 100);
@@ -75,10 +83,11 @@ export default function MarkInstalledSheet({ taskId, info, open, onOpenChange, o
   const save = async () => {
     setError('');
     if (paying > due + 0.001) { setError(t('pw.is.onlyDue', { amount: inr(due) })); return; }
-    if (left > 0) { setError(t('pw.is.collectFull', { amount: inr(due) })); return; }
+    if (last && left > 0) { setError(t('pw.is.collectFull', { amount: inr(due) })); return; }
     setSaving(true);
     try {
       await employeeTaskApi.markInstalled(taskId, {
+        itemIds: [...picked],
         payments: paying > 0 ? [{ method, amount: paying }] : [],
         deliveredTo: to.trim() || undefined,
         note: note.trim() || undefined,
@@ -103,7 +112,16 @@ export default function MarkInstalledSheet({ taskId, info, open, onOpenChange, o
           </DialogTitle>
         </DialogHeader>
         <div className="flex flex-col gap-4">
-          <p className="text-[13px] text-[#4B524E]">{info.orders.map((o) => o.code).join(', ')}</p>
+          <div>
+            <p className="text-[13px] text-[#4B524E]">{info.orders.map((o) => o.code).join(', ')}</p>
+            <ProductPicker picked={picked} onChange={setPicked} allowUnready={false}
+              text={{ selectAll: t('pw.gd.selectAll'), ready: t('pw.gd.ready'), notReady: t('pw.gd.notReady'), delivered: t('pw.is.DELIVERED') }}
+              items={items.map((i) => ({
+                id: i.id, label: i.description, sub: `${i.orderCode} · × ${Number(i.quantity)}${i.unit ? ` ${i.unit}` : ''}`,
+                ready: i.ready, delivered: i.delivered,
+              }))} />
+            {!last && due > 0 && <p className="mt-1 text-[12px] text-[#6B726E]">{t('pw.gd.payLater')}</p>}
+          </div>
           {due > 0 ? (
             <div className="rounded-xl border border-[#F0DDB4] bg-[#FFF8EA] p-3">
               <div className="flex items-baseline justify-between">
@@ -140,7 +158,7 @@ export default function MarkInstalledSheet({ taskId, info, open, onOpenChange, o
         </div>
         <DialogFooter className="gap-2">
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={saving} className="flex-1 border-[#D7DED8]">{t('pw.cancel')}</Button>
-          <Button onClick={save} disabled={saving} className="flex-1 bg-[#0A573B] text-white hover:bg-[#06452F]">
+          <Button onClick={save} disabled={saving || picked.size === 0} className="flex-1 bg-[#0A573B] text-white hover:bg-[#06452F]">
             {saving ? t('pw.prog.saving') : paying > 0 ? t('pw.is.collectFinish', { amount: inr(paying) }) : t('pw.is.markInstalled')}
           </Button>
         </DialogFooter>

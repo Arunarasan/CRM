@@ -52,10 +52,11 @@ import type { OrderView } from '@/types/employeeTask';
 
 /** The order task's data in the shape the delivery sheet reads. */
 const deliverBundle = (o: OrderView): Bundle => ({
+  otherPendingOnBill: o.otherPendingOnBill,
   id: o.id, code: o.code, status: o.status, handoverMode: o.handoverMode ?? 'PICKUP',
   customerName: o.customerName, customerPhone: o.customerPhone, invoiceNumber: o.invoiceNumber,
   balanceDue: o.balanceDue, itemCount: o.items.length,
-  items: o.items.map((i) => ({ id: i.id, description: i.description ?? 'Item', quantity: i.quantity ?? 1, unit: i.unit })),
+  items: o.items.map((i) => ({ id: i.id, description: i.description ?? 'Item', quantity: i.quantity ?? 1, unit: i.unit, ready: i.ready, deliveredAt: i.deliveredAt })),
 } as unknown as Bundle);
 import { useT, useTr, rich, dateLocale, currentLang } from '@/i18n';
 
@@ -538,6 +539,10 @@ export default function TaskDetail({ embeddedTaskId, onChanged }: { embeddedTask
   const installView = !!task.installOrder && !isProjectTask;
   const orderTask = orderView || installView;
   const orderNext = task.order?.nextStatus && task.order.nextStatus !== 'DELIVERED' ? task.order.nextStatus : null;
+  // Products that can go out now, even while the rest are still being made.
+  const readyProducts = task.order && task.order.handoverMode !== 'INSTALL' && !['COMPLETED', 'DELIVERED', 'CANCELLED'].includes(task.order.status)
+    ? task.order.items.filter((i) => i.ready).length : 0;
+  const canInstall = !!task.installOrder && (task.installOrder.ready || !!task.installOrder.items?.some((i) => i.ready));
   const advanceOrderNow = async () => {
     setBusy(true); setActionErr('');
     try { await employeeTaskApi.advanceOrder(taskId); load(); }
@@ -951,6 +956,11 @@ export default function TaskDetail({ embeddedTaskId, onChanged }: { embeddedTask
       {orderTask && (
         <div className="fixed bottom-16 left-1/2 z-20 w-full max-w-md md:max-w-2xl lg:max-w-3xl -translate-x-1/2 border-t border-[#EEE7DA] bg-[#FDFCF9]/95 px-3.5 pb-3 pt-2.5 backdrop-blur shadow-[0_-4px_16px_rgba(80,55,20,0.07)]">
           {actionErr && <p className="mb-2 rounded-lg bg-[#FBE7E4] p-2.5 text-[12px] text-[#B94B45]">{actionErr}</p>}
+          {mine && readyProducts > 0 && (
+            <button onClick={() => setDeliverOpen(true)} disabled={busy} className={`${solid} mb-2 border border-[#0A573B] bg-white text-[#0A573B]`}>
+              <Truck className="h-4 w-4" /> {t('pw.gd.deliverReady', { n: readyProducts })}
+            </button>
+          )}
           {canPick ? (
             <button onClick={pickUp} disabled={busy} className={`${solid} bg-[#0A573B] text-white`}>
               <ThumbsUp className="h-4 w-4" /> {t('pw.td.take_this_task')}
@@ -975,10 +985,10 @@ export default function TaskDetail({ embeddedTaskId, onChanged }: { embeddedTask
               </p>
             )
           ) : task.installOrder && !task.installOrder.installed ? (
-            <button onClick={() => setSheet('installed')} disabled={busy || !task.installOrder.ready}
+            <button onClick={() => setSheet('installed')} disabled={busy || !canInstall}
               className={`${solid} bg-[#0A573B] text-white disabled:opacity-50`}>
               <CheckCircle2 className="h-4 w-4" />
-              {!task.installOrder.ready ? t('pw.td.waiting_for_the_order_to_be_completed')
+              {!canInstall ? t('pw.td.waiting_for_the_order_to_be_completed')
                 : Number(task.installOrder.balanceDue ?? 0) > 0 ? t('pw.td.mark_installed_collect') : t('pw.td.mark_installed')}
             </button>
           ) : (
@@ -1015,9 +1025,9 @@ export default function TaskDetail({ embeddedTaskId, onChanged }: { embeddedTask
             {/* Module-driven tasks open their module; in-progress field tasks complete via the confirm sheet;
                 an untaken pool task can be picked up here. */}
             {task.installOrder && !task.installOrder.installed && mine ? (
-              <button onClick={() => setSheet('installed')} disabled={busy || !task.installOrder.ready}
+              <button onClick={() => setSheet('installed')} disabled={busy || !canInstall}
                 className={`${solid} mb-2 bg-[#0A573B] text-white disabled:opacity-50`}>
-                <CheckCircle2 className="h-4 w-4" /> {task.installOrder.ready ? t('pw.td.markInstalledCaps') : t('pw.td.mark_installed_order_not_completed_yet')}
+                <CheckCircle2 className="h-4 w-4" /> {canInstall ? t('pw.td.markInstalledCaps') : t('pw.td.mark_installed_order_not_completed_yet')}
               </button>
             ) : moduleDriven && task.moduleLink ? (
               <button onClick={() => navigate(task.moduleLink!)} className={`${solid} mb-2 bg-[#0A573B] text-white`}>

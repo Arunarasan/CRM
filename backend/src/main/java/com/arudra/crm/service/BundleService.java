@@ -51,6 +51,8 @@ public class BundleService {
     public static final String DELIVERED = "DELIVERED";
     public static final String CANCELLED = "CANCELLED";
     public static final String INSTALL = "INSTALL";
+    /** History entry for a delivery that left products behind (not an order status). */
+    public static final String PART_DELIVERED = "PART_DELIVERED";
     private static final List<String> CLOSED = List.of(DELIVERED, CANCELLED);
     private static final Set<String> WORK_TYPES = Set.of("STITCHING", "MAKING", "FITTING", "OTHER");
     private static final Set<String> PRIORITIES = Set.of("LOW", "MEDIUM", "HIGH", "URGENT");
@@ -317,6 +319,7 @@ public class BundleService {
             b.setDeliveredTo(null);
         }
         bundleRepository.save(b);
+        syncItems(b, from, to);
 
         String note = blankToNull(req.note);
         if (!nextStep) {
@@ -415,11 +418,28 @@ public class BundleService {
             m.put("itemCount", itemRepository.findByBundleIdAndIsDeletedFalseOrderByIdAsc(x.getId()).size());
             return m;
         }).toList());
+        List<Map<String, Object>> items = new ArrayList<>();
+        for (Bundle x : orders) {
+            for (BundleItem i : itemRepository.findByBundleIdAndIsDeletedFalseOrderByIdAsc(x.getId())) {
+                Map<String, Object> m = new LinkedHashMap<>();
+                m.put("id", i.getId());
+                m.put("orderCode", x.getCode());
+                m.put("description", i.getDescription());
+                m.put("quantity", i.getQuantity());
+                m.put("unit", i.getUnit());
+                m.put("ready", isReady(x, i));
+                m.put("delivered", i.getDeliveredAt() != null);
+                items.add(m);
+            }
+        }
+        out.put("items", items);
         out.put("ready", orders.stream().allMatch(x -> COMPLETED.equals(x.getStatus()) || DELIVERED.equals(x.getStatus())));
         out.put("installed", orders.stream().allMatch(x -> DELIVERED.equals(x.getStatus())));
         List<Long> invoiceIds = orders.stream().map(Bundle::getInvoiceId).filter(Objects::nonNull).distinct().sorted().toList();
         out.put("invoiceNumber", invoiceIds.isEmpty() ? null : invoiceNumber(invoiceIds.get(0)));
         out.put("balanceDue", totalDue(invoiceIds));
+        Set<Long> mine = orders.stream().map(Bundle::getId).collect(Collectors.toSet());
+        out.put("otherPendingOnBill", invoiceIds.stream().mapToInt(id -> pendingOnBill(id, mine)).sum());
         // Who and where — the installer calls and navigates from the task.
         Long customerId = orders.stream().map(Bundle::getCustomerId).filter(Objects::nonNull).findFirst().orElse(null);
         Customer customer = customerId == null ? null : customerRepository.findById(customerId).orElse(null);
@@ -456,6 +476,7 @@ public class BundleService {
             m.put("customerName", v.customerName);
             m.put("itemCount", v.itemCount);
             m.put("totalQuantity", v.totalQuantity);
+            m.put("deliveredCount", v.deliveredCount);
             return m;
         }).orElse(null);
     }
@@ -478,14 +499,17 @@ public class BundleService {
         if (!canOverride && (user == null || !installerUserIds(taskId).contains(user.getId()))) {
             throw new IllegalStateException("Only the installer on this task can mark it installed");
         }
-        for (Bundle x : orders) {
-            if (!COMPLETED.equals(x.getStatus())) {
-                throw new IllegalStateException("Order " + x.getCode() + " is still at " + stepLabel(x.getStatus())
-                        + " — it can be installed once it is Completed.");
-            }
-        }
         BundleRequests.Handover h = req == null ? new BundleRequests.Handover() : req;
         h.bundleIds = orders.stream().map(Bundle::getId).toList();
+        // Only made products can be installed — for managers too.
+        for (Bundle x : orders) {
+            for (BundleItem i : pendingItems(x.getId())) {
+                if (picked(h, i) && !isReady(x, i)) {
+                    throw new IllegalStateException(i.getDescription() + " (" + x.getCode()
+                            + ") is not ready — it can be installed once it is finished.");
+                }
+            }
+        }
         return handover(h, user, canOverride, true);
     }
 
@@ -567,6 +591,9 @@ public class BundleService {
                 if (u.workSpec != null) item.setWorkSpec(blankToNull(u.workSpec));
                 if (u.notes != null) item.setNotes(blankToNull(u.notes));
                 if (u.photoUrls != null) item.setPhotoUrls(blankToNull(u.photoUrls));
+                if (item.getDeliveredAt() != null && (u.progress != null || u.done != null)) {
+                    throw new IllegalStateException(item.getDescription() + " is already delivered");
+                }
                 if (u.progress != null) {
                     int pct = Math.max(0, Math.min(100, u.progress));
                     item.setProgress(pct);
@@ -581,10 +608,30 @@ public class BundleService {
         return toView(b, true);
     }
 
+    /** Office tick-off: once every product is ready the order itself is Completed. */
+    @Transactional
+    public BundleView completeIfAllReady(Long id, User user) {
+        Bundle b = find(id);
+        int idx = FLOW.indexOf(b.getStatus());
+        List<BundleItem> pending = pendingItems(id);
+        if (idx < 0 || idx >= FLOW.indexOf(COMPLETED) || pending.isEmpty()
+                || !pending.stream().allMatch(i -> Boolean.TRUE.equals(i.getDone()))) {
+            return toView(b, true);
+        }
+        BundleRequests.Move mv = new BundleRequests.Move();
+        mv.status = COMPLETED;
+        mv.note = "All products ready";
+        return move(id, mv, user, true);
+    }
+
     /**
-     * Hands bundles to the customer in one go: first collects any payments against their bill(s)
-     * (oldest bill first), then marks each bundle DELIVERED. If a balance is still due afterwards,
-     * only a manager may proceed, with {@code allowBalanceDue} and a reason (logged on each bundle).
+     * Hands products to the customer: everything left in the picked orders, or just {@code itemIds}.
+     * First collects any payments against their bill(s) (oldest bill first). An order becomes DELIVERED
+     * when its last product goes; until then it stays open and the delivery is noted in its history.
+     *
+     * <p>Money: a balance may stay due while products of the bill are still in the shop. The delivery that
+     * takes the bill's last product needs it paid — only a manager may skip that, with
+     * {@code allowBalanceDue} and a reason.
      */
     @Transactional
     public List<BundleView> handover(BundleRequests.Handover req, User user, boolean canOverride, boolean canCollect) {
@@ -592,23 +639,33 @@ public class BundleService {
             throw new IllegalArgumentException("Pick at least one order to hand over");
         }
         List<Bundle> bundles = req.bundleIds.stream().distinct().map(this::find).toList();
+        Map<Bundle, List<BundleItem>> going = new LinkedHashMap<>();
+        Set<Long> found = new HashSet<>();
         for (Bundle b : bundles) {
             if (CLOSED.contains(b.getStatus())) throw new IllegalStateException(b.getCode() + " is already " + b.getStatus().toLowerCase());
-            if (!COMPLETED.equals(b.getStatus()) && !canOverride) {
-                throw new IllegalStateException(b.getCode() + " is not completed yet. Only a manager can hand it over early.");
+            List<BundleItem> out = pendingItems(b.getId()).stream().filter(i -> picked(req, i)).toList();
+            out.forEach(i -> found.add(i.getId()));
+            if (out.isEmpty()) continue;
+            if (!canOverride && out.stream().anyMatch(i -> !isReady(b, i))) {
+                throw new IllegalStateException(b.getCode() + " has products that are not ready. Only a manager can hand them over early.");
             }
+            going.put(b, out);
         }
-        List<Long> invoiceIds = bundles.stream().map(Bundle::getInvoiceId).filter(Objects::nonNull)
+        if (req.itemIds != null && !found.containsAll(req.itemIds)) {
+            throw new IllegalStateException("Some of those products are already delivered or not in these orders — reload and try again.");
+        }
+        if (going.isEmpty()) throw new IllegalStateException("Pick at least one product to hand over");
+        List<Long> invoiceIds = going.keySet().stream().map(Bundle::getInvoiceId).filter(Objects::nonNull)
                 .distinct().sorted().toList();
 
         // 1. collect what the customer pays now, oldest bill first
         List<BundleRequests.Payment> tenders = req.payments == null ? List.of() : req.payments.stream()
                 .filter(p -> p != null && p.amount != null && p.amount.signum() > 0).toList();
+        BigDecimal paying = tenders.stream().map(p -> p.amount).reduce(BigDecimal.ZERO, BigDecimal::add);
         if (!tenders.isEmpty()) {
             if (!canCollect) throw new IllegalStateException("You are not allowed to collect payments");
             if (invoiceIds.isEmpty()) throw new IllegalStateException("These orders have no bill to collect against");
             BigDecimal owed = totalDue(invoiceIds);
-            BigDecimal paying = tenders.stream().map(p -> p.amount).reduce(BigDecimal.ZERO, BigDecimal::add);
             if (paying.compareTo(owed) > 0) {
                 throw new IllegalArgumentException("Collecting " + rupees(paying) + " but only " + rupees(owed) + " is due");
             }
@@ -636,81 +693,178 @@ public class BundleService {
             }
         }
 
-        // 2. anything still owed?
+        // 2. anything still owed on a bill whose last product is leaving?
+        Set<Long> goingIds = found;
+        BigDecimal finalDue = totalDue(invoiceIds.stream().filter(id -> isLastDelivery(id, goingIds)).toList());
         BigDecimal stillDue = totalDue(invoiceIds);
         String note = blankToNull(req.note);
-        if (stillDue.signum() > 0) {
+        if (finalDue.signum() > 0) {
             if (!canOverride) {
-                throw new IllegalStateException(rupees(stillDue) + " is still due — collect it before handing over, or ask a manager.");
+                throw new IllegalStateException(rupees(finalDue) + " is still due — collect it before handing over the last products, or ask a manager.");
             }
             if (!req.allowBalanceDue || note == null) {
-                throw new IllegalStateException(rupees(stillDue) + " is still due — tick \"hand over with balance due\" and give a reason.");
+                throw new IllegalStateException(rupees(finalDue) + " is still due — tick \"hand over with balance due\" and give a reason.");
             }
-            note = "Handed over with " + rupees(stillDue) + " due (manager) — " + note;
+            note = "Handed over with " + rupees(finalDue) + " due (manager) — " + note;
         }
 
-        // 3. deliver (balance already checked above, so the per-bundle gate is satisfied)
-        List<BundleView> out = new ArrayList<>();
-        for (Bundle b : bundles) {
-            BundleRequests.Move mv = new BundleRequests.Move();
-            mv.status = DELIVERED;
-            mv.note = note;
-            mv.photoUrl = req.photoUrl;
-            mv.deliveredTo = req.deliveredTo;
-            out.add(move(b.getId(), mv, user, canOverride || stillDue.signum() == 0));
+        // 3. deliver (money already checked above, so move()'s own balance gate is passed)
+        List<BundleView> views = new ArrayList<>();
+        for (Map.Entry<Bundle, List<BundleItem>> e : going.entrySet()) {
+            Bundle b = e.getKey();
+            List<BundleItem> all = itemRepository.findByBundleIdAndIsDeletedFalseOrderByIdAsc(b.getId());
+            long pending = all.stream().filter(i -> i.getDeliveredAt() == null).count();
+            boolean complete = e.getValue().size() == pending;
+            boolean partOfSeveral = !complete || pending < all.size();
+            boolean allReady = e.getValue().stream().allMatch(i -> isReady(b, i));
+            LocalDateTime now = LocalDateTime.now();
+            for (BundleItem i : e.getValue()) {
+                i.setDeliveredAt(now);
+                i.setDone(true);
+                i.setProgress(100);
+                itemRepository.save(i);
+            }
+            String detail = note;
+            if (partOfSeveral) {
+                String list = e.getValue().stream().map(BundleService::itemLabel).collect(Collectors.joining(", "));
+                long gone = all.size() - pending + e.getValue().size();
+                detail = "Delivered " + gone + " of " + all.size() + ": " + list + (detail == null ? "" : " · " + detail);
+            }
+            if (paying.signum() > 0 && views.isEmpty()) detail = (detail == null ? "" : detail + " · ") + rupees(paying) + " collected";
+            if (!complete && stillDue.signum() > 0) detail = detail + " · " + rupees(stillDue) + " still due";
+
+            if (complete) {
+                // Every product was made: record the Completed step instead of a "skipped ahead".
+                if (allReady) advance(b, COMPLETED, user);
+                BundleRequests.Move mv = new BundleRequests.Move();
+                mv.status = DELIVERED;
+                mv.note = detail;
+                mv.photoUrl = req.photoUrl;
+                mv.deliveredTo = req.deliveredTo;
+                views.add(move(b.getId(), mv, user, true));
+            } else {
+                String to = blankToNull(req.deliveredTo);
+                logEvent(b, null, PART_DELIVERED, user, to == null ? detail : detail + " · " + (INSTALL.equals(b.getHandoverMode()) ? "Installed for " : "Handed to ") + to,
+                        blankToNull(req.photoUrl));
+                // What is left may already be fully made; an untouched order has clearly been started.
+                if (pendingItems(b.getId()).stream().allMatch(i -> isReady(b, i))) advance(b, COMPLETED, user);
+                else if (FLOW.indexOf(b.getStatus()) == 0) advance(b, PROCESS, user);
+                views.add(toView(b, true));
+            }
         }
-        return out;
+        return views;
+    }
+
+    // ---------------------------------------------------------------- product-level delivery
+
+    /** A step forward that a delivery implies — logged, task kept in step, no "ready" notifications. */
+    private void advance(Bundle b, String next, User user) {
+        String from = b.getStatus();
+        if (FLOW.indexOf(from) >= FLOW.indexOf(next)) return;
+        b.setStatus(next);
+        if (COMPLETED.equals(next) && b.getPackedAt() == null) b.setPackedAt(LocalDateTime.now());
+        bundleRepository.save(b);
+        logEvent(b, from, next, user, null, null);
+        syncTaskStatus(b);
+    }
+
+    private List<BundleItem> pendingItems(Long bundleId) {
+        return itemRepository.findByBundleIdAndIsDeletedFalseOrderByIdAsc(bundleId).stream()
+                .filter(i -> i.getDeliveredAt() == null).toList();
+    }
+
+    private static boolean picked(BundleRequests.Handover req, BundleItem i) {
+        return req.itemIds == null || req.itemIds.isEmpty() || req.itemIds.contains(i.getId());
+    }
+
+    private static boolean isReady(Bundle b, BundleItem i) {
+        return i.getDeliveredAt() == null && (Boolean.TRUE.equals(i.getDone()) || COMPLETED.equals(b.getStatus()));
+    }
+
+    /** Undelivered products on a bill, leaving out the given orders and cancelled ones. */
+    private int pendingOnBill(Long invoiceId, Set<Long> excludeBundleIds) {
+        if (invoiceId == null) return 0;
+        return bundleRepository.findByInvoiceIdAndIsDeletedFalseOrderByBundleNoAsc(invoiceId).stream()
+                .filter(x -> !CLOSED.contains(x.getStatus()) && !excludeBundleIds.contains(x.getId()))
+                .mapToInt(x -> pendingItems(x.getId()).size()).sum();
+    }
+
+    /** True when, once these products go, nothing of the bill is left in the shop. */
+    private boolean isLastDelivery(Long invoiceId, Set<Long> goingItemIds) {
+        return bundleRepository.findByInvoiceIdAndIsDeletedFalseOrderByBundleNoAsc(invoiceId).stream()
+                .filter(x -> !CLOSED.contains(x.getStatus()))
+                .allMatch(x -> pendingItems(x.getId()).stream().allMatch(i -> goingItemIds.contains(i.getId())));
+    }
+
+    /** Keeps the products in step with a status change: Completed = all ready, Delivered = all gone. */
+    private void syncItems(Bundle b, String from, String to) {
+        for (BundleItem i : itemRepository.findByBundleIdAndIsDeletedFalseOrderByIdAsc(b.getId())) {
+            if (DELIVERED.equals(from)) i.setDeliveredAt(null); // stepped back: the products are in the shop again
+            if (COMPLETED.equals(to) || DELIVERED.equals(to)) {
+                i.setDone(true);
+                i.setProgress(100);
+            }
+            if (DELIVERED.equals(to) && i.getDeliveredAt() == null) i.setDeliveredAt(b.getDeliveredAt());
+            itemRepository.save(i);
+        }
+    }
+
+    private static String itemLabel(BundleItem i) {
+        return i.getDescription() + " × " + i.getQuantity().stripTrailingZeros().toPlainString();
     }
 
     // =====================================================================
     // Delivery from the employee portal (Requests → Goods Delivery)
     // =====================================================================
 
-    /** Orders a delivery person can hand over now: Completed ones, and ones still in Process (needs a remark). */
+    /** Orders a delivery person can take out now: Completed or in Process, or with at least one product ready. */
     public List<BundleView> deliveryQueue() {
         return search(null, null, null, false, true, null, 0, 200).getContent().stream()
-                .filter(v -> (COMPLETED.equals(v.status) || PROCESS.equals(v.status)) && !INSTALL.equals(v.handoverMode))
-                .sorted(Comparator.comparing((BundleView v) -> PROCESS.equals(v.status) ? 1 : 0)
+                .filter(v -> (COMPLETED.equals(v.status) || PROCESS.equals(v.status) || v.readyCount > 0)
+                        && !INSTALL.equals(v.handoverMode))
+                .sorted(Comparator.comparing((BundleView v) -> v.readyCount > 0 ? 0 : 1)
                         .thenComparing(v -> v.dueDate == null ? LocalDate.MAX : v.dueDate))
                 .map(v -> get(v.id)) // full view: the delivery sheet lists the items
                 .toList();
     }
 
     /**
-     * An employee (or the office, from the Orders screen) hands one order to the customer: collects the pending amount (all of it — a balance can
-     * only be left by a manager from the Orders screen) and marks it Delivered. An order still in Process
-     * can be delivered too, but it needs a remark saying why; admins are told.
+     * An employee (or the office, from the Orders screen) delivers one order, or some of its products. The
+     * pending amount must be collected in full only with the bill's last product (a balance can only be left
+     * by a manager from the Orders screen). Products not ready can go too, but need a remark; admins are told.
      */
     @Transactional
     public BundleView deliverFromPortal(Long id, BundleRequests.Handover req, User user, boolean canCollect) {
         Bundle b = find(id);
         if (CLOSED.contains(b.getStatus())) throw new IllegalStateException(b.getCode() + " is already " + b.getStatus().toLowerCase());
         if (INSTALL.equals(b.getHandoverMode())) throw new IllegalStateException(b.getCode() + " is installed by its installer (Mark Installed)");
-        boolean early = !COMPLETED.equals(b.getStatus());
-        if (early && !PROCESS.equals(b.getStatus())) throw new IllegalStateException(b.getCode() + " has not been started yet");
         BundleRequests.Handover h = req == null ? new BundleRequests.Handover() : req;
+        List<BundleItem> out = pendingItems(id).stream().filter(i -> picked(h, i)).toList();
+        boolean early = out.stream().anyMatch(i -> !isReady(b, i));
+        if (early && FLOW.indexOf(b.getStatus()) == 0) throw new IllegalStateException(b.getCode() + " has not been started yet");
         String remark = blankToNull(h.note);
-        if (early && remark == null) throw new IllegalArgumentException("Add a remark — this order is still in process");
+        if (early && remark == null) throw new IllegalArgumentException("Add a remark — a product that is not ready is going out");
 
         BigDecimal paying = (h.payments == null ? List.<BundleRequests.Payment>of() : h.payments).stream()
                 .filter(p -> p != null && p.amount != null && p.amount.signum() > 0)
                 .map(p -> p.amount).reduce(BigDecimal.ZERO, BigDecimal::add);
         BigDecimal stillDue = balanceDue(b.getInvoiceId()).subtract(paying);
-        if (stillDue.signum() > 0) {
-            throw new IllegalStateException("Collect the full pending amount to deliver — " + rupees(stillDue) + " is still due.");
+        Set<Long> outIds = out.stream().map(BundleItem::getId).collect(Collectors.toSet());
+        if (stillDue.signum() > 0 && isLastDelivery(b.getInvoiceId(), outIds)) {
+            throw new IllegalStateException("Collect the full pending amount with the last products — " + rupees(stillDue) + " is still due.");
         }
 
         h.bundleIds = List.of(id);
         h.allowBalanceDue = false;
         h.note = early ? "Delivered while still in process — " + remark : remark;
-        BundleView out = handover(h, user, true, canCollect).get(0);
+        BundleView view = handover(h, user, true, canCollect).get(0);
         if (early) {
             String who = user == null ? "An employee" : user.getName() != null ? user.getName() : user.getEmail();
             notificationService.dispatchToAdmins("Order " + b.getCode() + " delivered while in process",
                     who + " delivered it early: " + remark + customerSuffix(b), "BUNDLE_DELIVERED_EARLY",
                     "/bundles/" + b.getId(), user != null ? user.getId() : null);
         }
-        return out;
+        return view;
     }
 
     private BigDecimal totalDue(List<Long> invoiceIds) {
@@ -986,8 +1140,11 @@ public class BundleService {
             x.productImageUrl = i.getProductId() == null ? null : productImages.get(i.getProductId());
             x.done = Boolean.TRUE.equals(i.getDone());
             x.progress = x.done ? 100 : (i.getProgress() == null ? 0 : i.getProgress());
+            x.ready = isReady(b, i);
+            x.deliveredAt = i.getDeliveredAt();
             return x;
         }).toList();
+        v.otherPendingOnBill = pendingOnBill(b.getInvoiceId(), Set.of(b.getId()));
         v.events = eventRepository.findByBundleIdAndIsDeletedFalseOrderByCreatedAtAsc(b.getId()).stream().map(e -> {
             BundleView.Event x = new BundleView.Event();
             x.id = e.getId();
@@ -1053,6 +1210,8 @@ public class BundleService {
             v.customerPhone = customer.getPhone();
         }
         v.itemCount = items.size();
+        v.deliveredCount = (int) items.stream().filter(i -> i.getDeliveredAt() != null).count();
+        v.readyCount = (int) items.stream().filter(i -> isReady(b, i)).count();
         v.totalQuantity = items.stream().map(BundleItem::getQuantity).filter(Objects::nonNull)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
         return v;

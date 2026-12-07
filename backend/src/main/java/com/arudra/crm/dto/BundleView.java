@@ -47,6 +47,12 @@ public class BundleView {
 
     public int itemCount;
     public BigDecimal totalQuantity;
+    /** Products already with the customer (part delivery). */
+    public int deliveredCount;
+    /** Undelivered products that are made and can go out now. */
+    public int readyCount;
+    /** Detail view only: undelivered products in the bill's OTHER orders (0 = this order's last one ends the bill). */
+    public int otherPendingOnBill;
 
     public List<Item> items;
     public List<Event> events;
@@ -66,6 +72,9 @@ public class BundleView {
         public String productImageUrl;
         public boolean done;
         public int progress;
+        /** Made and still in the shop. */
+        public boolean ready;
+        public LocalDateTime deliveredAt;
     }
 
     public static class Event {

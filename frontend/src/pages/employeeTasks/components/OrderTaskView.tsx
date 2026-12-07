@@ -24,7 +24,8 @@ import { useT, tNow, dateLocale, currentLang } from '@/i18n';
 export const ORDER_STEPS: { key: OrderStep }[] = [
   { key: 'ORDER' }, { key: 'PROCESS' }, { key: 'COMPLETED' }, { key: 'DELIVERED' },
 ];
-export const stepLabel = (s?: string | null) => (s && ORDER_STEPS.some((x) => x.key === s) ? tNow(`pw.ot.step.${s}`) : s ?? '');
+export const stepLabel = (s?: string | null) =>
+  (s && (s === 'PART_DELIVERED' || ORDER_STEPS.some((x) => x.key === s)) ? tNow(`pw.ot.step.${s}`) : s ?? '');
 const WORK_KEYS = ['STITCHING', 'MAKING', 'FITTING', 'OTHER'];
 const WORK_ICON: Record<string, typeof Scissors> = { STITCHING: Scissors, MAKING: Hammer, FITTING: Ruler };
 export const workLabel = (w?: string | null) => {
@@ -231,7 +232,10 @@ export default function OrderTaskView({ task, order, canWork, onChanged, onMarkC
                   <Printer className="h-4 w-4" />
                 </button>
                </div>
-               {!closed && (
+               {it.deliveredAt && (
+                <span className="mt-2 inline-block rounded-full bg-[#E6F2EC] px-2.5 py-1 text-[11px] font-semibold text-[#0A573B]">{t('pw.gd.delivered')} ✓</span>
+               )}
+               {!closed && !it.deliveredAt && (
                 <div className="mt-2.5 flex items-center gap-2.5">
                   <input type="range" min={0} max={100} step={5} value={pctOf(it)} disabled={busyItem === it.id}
                     aria-label={t('pw.ot.progressOf', { name: main })}

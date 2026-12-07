@@ -53,6 +53,8 @@ public final class BundleRequests {
      */
     public static class Handover {
         public List<Long> bundleIds;
+        /** The products going out; null or empty = everything still in the picked order(s). */
+        public List<Long> itemIds;
         public String deliveredTo;
         public String note;
         public String photoUrl;

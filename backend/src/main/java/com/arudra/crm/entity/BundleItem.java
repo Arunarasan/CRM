@@ -50,4 +50,8 @@ public class BundleItem extends BaseEntity {
     /** 0-100; 100 means the item is done. */
     @Column(nullable = false)
     private Integer progress = 0;
+
+    /** When this product went to the customer (V177); null while it is still in the shop. */
+    @Column(name = "delivered_at")
+    private java.time.LocalDateTime deliveredAt;
 }

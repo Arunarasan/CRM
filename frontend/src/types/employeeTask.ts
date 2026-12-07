@@ -100,7 +100,11 @@ export interface OrderView extends OrderCardInfo {
     productImageUrl?: string | null;
     done: boolean;
     progress?: number; // 0-100
+    ready?: boolean;
+    deliveredAt?: string | null;
   }[];
+  /** Undelivered products in the bill's other orders. */
+  otherPendingOnBill?: number;
   events: { id: number; fromStatus: string | null; toStatus: string | null; userName: string | null; note: string | null; photoUrl: string | null; audioUrl?: string | null; at: string }[];
   siblings?: { id: number; code: string; bundleNo: number | null; status: string }[];
 }
@@ -381,6 +385,8 @@ export interface ProjectExecutionInfo {
 
 export interface InstallOrderInfo {
   orders: { id: number; code: string; status: string; itemCount: number }[];
+  items?: { id: number; orderCode: string; description: string; quantity: number; unit?: string | null; ready: boolean; delivered: boolean }[];
+  otherPendingOnBill?: number;
   /** Every order is Completed — the installer can take it out. */
   ready: boolean;
   installed: boolean;

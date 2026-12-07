@@ -6,6 +6,7 @@ const rows: Rows = {
   'pw.ot.step.PROCESS': ['Process', 'प्रक्रिया में', 'செயலாக்கத்தில்', 'ప్రాసెస్‌లో'],
   'pw.ot.step.COMPLETED': ['Completed', 'पूर्ण', 'முடிந்தது', 'పూర్తయింది'],
   'pw.ot.step.DELIVERED': ['Delivered', 'डिलीवर हुआ', 'விநியோகிக்கப்பட்டது', 'డెలివరీ అయింది'],
+  'pw.ot.step.PART_DELIVERED': ['Part delivery', 'आंशिक डिलीवरी', 'பகுதி விநியோகம்', 'పాక్షిక డెలివరీ'],
   'pw.ot.work.STITCHING': ['Stitching', 'सिलाई', 'தையல்', 'కుట్టడం'],
   'pw.ot.work.MAKING': ['Making', 'निर्माण', 'தயாரிப்பு', 'తయారీ'],
   'pw.ot.work.FITTING': ['Fitting', 'फिटिंग', 'பொருத்துதல்', 'ఫిట్టింగ్'],

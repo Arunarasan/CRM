@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import {
-  bundleApi, BUNDLE_FLOW, BUNDLE_STATUS_LABELS, BUNDLE_NEXT_ACTION, WORK_TYPES, statusLabel,
+  bundleApi, BUNDLE_FLOW, BUNDLE_STATUS_LABELS, BUNDLE_NEXT_ACTION, WORK_TYPES, statusLabel, itemsText,
   type Bundle, type BundleItem,
 } from "@/api/bundleApi";
 import { useGoBack } from "@/hooks/useGoBack";
@@ -128,6 +128,7 @@ export default function BundleDetailPage() {
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="font-mono text-2xl md:text-3xl font-black text-slate-900">{b.code}</h1>
             <StatusPill status={b.status} handoverMode={b.handoverMode} />
+            {!!b.deliveredCount && !closed && <span className="rounded-full bg-sky-50 border border-sky-200 px-2 py-0.5 text-[11px] font-medium text-sky-700">{itemsText(b)}</span>}
             {b.overdue && <span className="rounded-full bg-red-50 border border-red-200 px-2 py-0.5 text-[11px] font-medium text-red-700">Overdue</span>}
           </div>
           <div className="text-sm text-slate-600 mt-0.5">
@@ -210,6 +211,11 @@ export default function BundleDetailPage() {
                   {b.nextStatus === "DELIVERED" && install ? "Mark installed" : (BUNDLE_NEXT_ACTION[b.nextStatus] ?? BUNDLE_STATUS_LABELS[b.nextStatus])} →
                 </Button>
               )}
+              {b.nextStatus !== "DELIVERED" && !!b.readyCount && (
+                <Button variant="outline" className="h-12" disabled={busy} onClick={openHandover}>
+                  {install ? "Install" : "Deliver"} ready products ({b.readyCount})
+                </Button>
+              )}
               {canOverride && (
                 <div className="relative">
                   <select value="" disabled={busy}
@@ -237,14 +243,19 @@ export default function BundleDetailPage() {
               const photos = parsePhotos(it.photoUrls);
               return (
                 <li key={it.id} className="px-4 py-3 flex gap-3">
-                  {canMove && !closed && (
-                    <BaseInput type="checkbox" checked={it.done} className="w-5 h-5 mt-0.5 shrink-0" title="Done"
+                  {canMove && !closed && !it.deliveredAt && (
+                    <BaseInput type="checkbox" checked={it.done} className="w-5 h-5 mt-0.5 shrink-0" title="Ready"
                       onChange={(e) => act(() => bundleApi.update(b.id, { items: [{ id: it.id, done: e.target.checked }] }))} />
                   )}
                   <div className="min-w-0 flex-1">
                     <div className={`font-medium ${it.done ? "text-slate-400 line-through" : "text-slate-800"}`}>
                       {it.description} <span className="font-normal text-slate-500">× {Number(it.quantity)} {it.unit ?? ""}</span>
                     </div>
+                    {it.deliveredAt ? (
+                      <span className="inline-block mt-0.5 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">{install ? "Installed" : "Delivered"} {fmtTime(it.deliveredAt)}</span>
+                    ) : it.ready ? (
+                      <span className="inline-block mt-0.5 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700">Ready</span>
+                    ) : null}
                     {summary && <div className="text-sm text-slate-700 mt-0.5">{summary}</div>}
                     {specNotes(spec).map((n, i) => <div key={i} className="text-sm text-slate-500 italic mt-0.5">{n}</div>)}
                     {it.notes && <div className="text-sm text-slate-500 italic mt-0.5">{it.notes}</div>}
