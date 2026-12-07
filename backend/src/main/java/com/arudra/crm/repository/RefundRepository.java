@@ -18,6 +18,7 @@ public interface RefundRepository extends JpaRepository<Refund, Long> {
     List<Refund> findByStatusAndIsDeletedFalseOrderByIdDesc(String status);
     List<Refund> findByCustomerIdAndIsDeletedFalseOrderByIdDesc(Long customerId);
     Optional<Refund> findTopByOrderByIdDesc();
+    List<Refund> findByInvoiceIdAndIsDeletedFalse(Long invoiceId);
     List<Refund> findByProjectIdAndIsDeletedFalseOrderByIdDesc(Long projectId);
 
     /** Refunds for a project in the given statuses (e.g. not REJECTED = committed, PAID = money out). */

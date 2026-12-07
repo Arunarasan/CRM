@@ -21,8 +21,9 @@ import { printBundleStickers, printJobCard, getLabelSize, setLabelSize, LABEL_SI
 import HandoverDialog from "@/components/bundles/HandoverDialog";
 import { StatusPill } from "./BundlesPage";
 import {
-  ArrowLeft, Phone, Printer, Check, Pencil, FileText, ChevronDown, Camera,
+  ArrowLeft, Phone, Printer, Check, Pencil, FileText, ChevronDown, Camera, Trash2,
 } from "lucide-react";
+import DeleteWithRemarkDialog from "@/components/DeleteWithRemarkDialog";
 
 const fmtTime = (s?: string | null) =>
   s ? new Date(s).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
@@ -50,6 +51,7 @@ export default function BundleDetailPage() {
   const [handover, setHandover] = useState<Bundle[] | null>(null);
   const [editOpen, setEditOpen] = useState(false);
   const [specEdit, setSpecEdit] = useState<BundleItem | null>(null);
+  const [deleteOpen, setDeleteOpen] = useState(false);
 
   const load = useCallback(async () => {
     setError(null);
@@ -141,6 +143,9 @@ export default function BundleDetailPage() {
           </select>
           <Button size="sm" variant="outline" onClick={() => print(() => printBundleStickers([b], size, company))}><Printer className="w-4 h-4 mr-1" /> Sticker</Button>
           <Button size="sm" variant="outline" onClick={() => print(() => printJobCard(b, company))}><FileText className="w-4 h-4 mr-1" /> Job card</Button>
+          {canOverride && (
+            <Button size="sm" variant="outline" onClick={() => setDeleteOpen(true)} className="border-rose-200 text-rose-700 hover:bg-rose-50"><Trash2 className="w-4 h-4 mr-1" /> Delete</Button>
+          )}
         </div>
       </div>
 
@@ -330,6 +335,13 @@ export default function BundleDetailPage() {
         <EditDialog bundle={b} busy={busy} onClose={() => setEditOpen(false)}
           onSave={async (body) => { if (await act(() => bundleApi.update(b.id, body), "Saved")) setEditOpen(false); }} />
       )}
+      <DeleteWithRemarkDialog open={deleteOpen} title={`Delete order ${b.code}`} subject="Order"
+        hint={b.invoiceId
+          ? `The order and its work task are removed. Bill ${b.invoiceNumber ?? ""} is not changed — edit or delete it separately if it is wrong too.`
+          : "The order and its work task are removed."}
+        onClose={() => setDeleteOpen(false)}
+        onConfirm={(reason) => bundleApi.remove(b.id, reason)}
+        onDone={() => navigate("/bundles", { replace: true })} />
       {specEdit && (
         <SpecDialog item={specEdit} busy={busy} onClose={() => setSpecEdit(null)}
           onSave={async (spec, notes) => {

@@ -125,6 +125,14 @@ public class BundleController {
         return ResponseEntity.ok(bundleService.update(id, req, currentUserService.getCurrentUser()));
     }
 
+    /** Admin only; remark required. For an order made by mistake — the bill is not changed. */
+    @DeleteMapping("/{id}")
+    @PreAuthorize("hasAuthority('ROLE_ADMIN')")
+    public ResponseEntity<Void> delete(@PathVariable Long id, @RequestParam String remark) {
+        bundleService.delete(id, remark, currentUserService.getCurrentUser());
+        return ResponseEntity.noContent().build();
+    }
+
     private boolean canOverride() {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
         return auth != null && auth.getAuthorities().stream().anyMatch(a -> OVERRIDE_ROLES.contains(a.getAuthority()));

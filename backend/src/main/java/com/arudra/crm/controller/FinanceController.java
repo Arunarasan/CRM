@@ -153,11 +153,18 @@ public class FinanceController {
         return ResponseEntity.ok(financeService.cancelInvoice(id, reason));
     }
 
-    /** Admin only; remark required. Drafts are removed, issued/paid ones are unlinked, cancelled and hidden. */
+    @GetMapping("/invoices/{id}/delete-impact")
+    @PreAuthorize("hasAuthority('ROLE_ADMIN')")
+    public ResponseEntity<java.util.Map<String, Object>> deleteImpact(@PathVariable Long id) {
+        return ResponseEntity.ok(financeService.deleteImpact(id));
+    }
+
+    /** Admin only; remark required. The bill is cancelled and hidden; its payments are removed or unlinked. */
     @DeleteMapping("/invoices/{id}")
     @PreAuthorize("hasAuthority('ROLE_ADMIN')")
-    public ResponseEntity<Void> deleteInvoice(@PathVariable Long id, @RequestParam String remark) {
-        financeService.deleteInvoice(id, remark, currentUserService.getCurrentUser());
+    public ResponseEntity<Void> deleteInvoice(@PathVariable Long id, @RequestParam String remark,
+                                              @RequestParam(defaultValue = "false") boolean removePayments) {
+        financeService.deleteInvoice(id, remark, removePayments, currentUserService.getCurrentUser());
         return ResponseEntity.noContent().build();
     }
 

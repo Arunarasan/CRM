@@ -204,6 +204,7 @@ export const bundleApi = {
   assign: (id: number, resourceType: string | null, resourceId: number | null) =>
     api.put<Bundle>(`/bundles/${id}/assign`, { resourceType, resourceId }).then((r) => r.data),
   update: (id: number, body: Record<string, unknown>) => api.put<Bundle>(`/bundles/${id}`, body).then((r) => r.data),
+  remove: (id: number, remark: string) => api.delete(`/bundles/${id}`, { params: { remark } }).then((r) => r.data),
 };
 
 /**

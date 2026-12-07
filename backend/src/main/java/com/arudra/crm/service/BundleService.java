@@ -71,6 +71,7 @@ public class BundleService {
     @Autowired private NotificationService notificationService;
     @Autowired private TaskService taskService;
     @Autowired private TaskRepository taskRepository;
+    @Autowired private TaskLifecycleService taskLifecycleService;
     @Autowired private TaskAssignmentRepository assignmentRepository;
     @Lazy @Autowired private EmployeeTaskService employeeTaskService;
     @Lazy @Autowired private FinanceService financeService;
@@ -747,6 +748,38 @@ public class BundleService {
             logEvent(b, from, CANCELLED, null, "Bill cancelled" + (reason == null || reason.isBlank() ? "" : ": " + reason), null);
             syncTaskStatus(b);
         }
+    }
+
+    // =====================================================================
+    // Delete (an order made by mistake)
+    // =====================================================================
+
+    /** Removes one order and its board task. The bill is left as it is. */
+    @Transactional
+    public void delete(Long id, String remark, User user) {
+        if (remark == null || remark.isBlank()) throw new IllegalArgumentException("A remark is required to delete an order");
+        Bundle b = find(id);
+        remove(b, "Deleted: " + remark.trim(), user);
+        // The other orders of an installation may now all be delivered.
+        if (INSTALL.equals(b.getHandoverMode())) closeInstallTaskIfDone(b, user);
+    }
+
+    /** Called when a bill is deleted: all its orders go with it, delivered ones included. */
+    @Transactional
+    public void deleteForInvoice(Long invoiceId, String reason, User user) {
+        bundleRepository.findByInvoiceIdAndIsDeletedFalseOrderByBundleNoAsc(invoiceId)
+                .forEach(b -> remove(b, reason, user));
+    }
+
+    private void remove(Bundle b, String reason, User user) {
+        String from = b.getStatus();
+        b.setStatus(CANCELLED);
+        b.setIsDeleted(true);
+        b.setDeletedAt(LocalDateTime.now());
+        b.setDeletedBy(user == null ? null : user.getEmail());
+        bundleRepository.save(b);
+        logEvent(b, from, CANCELLED, user, reason, null);
+        taskFor(b).ifPresent(taskLifecycleService::cancel);
     }
 
     // =====================================================================

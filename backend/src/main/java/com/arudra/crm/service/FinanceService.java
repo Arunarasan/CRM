@@ -49,6 +49,8 @@ public class FinanceService {
     @Autowired private DocumentNumberService documentNumberService;
     @Autowired private InventoryService inventoryService;
     @Autowired private TaskService taskService;
+    @Autowired private TaskLifecycleService taskLifecycleService;
+    @Autowired private com.arudra.crm.repository.TaskRepository taskRepository;
     @Autowired private BundleService bundleService;
     @Autowired private com.arudra.crm.repository.BundleRepository bundleRepository;
     @Autowired private com.arudra.crm.repository.SalesReturnItemRepository returnItemRepository;
@@ -770,17 +772,25 @@ public class FinanceService {
             return invoice; // already cancelled — don't re-post the reversal or re-add stock
         }
         if ("PAID".equals(invoice.getStatus())) {
-            throw new RuntimeException("A fully paid invoice cannot be cancelled; issue a credit note or refund");
+            throw new IllegalStateException("A fully paid invoice cannot be cancelled; issue a credit note or refund");
         }
         if (invoice.getAmountPaid() != null && invoice.getAmountPaid().signum() > 0) {
-            throw new RuntimeException("Invoice has payments recorded against it; issue a credit note instead");
+            throw new IllegalStateException("Invoice has payments recorded against it; issue a credit note instead");
         }
+        requireNoProductReturn(id);
+        return applyCancel(invoice, reason);
+    }
+
+    /** The cancel itself (orders, installation task, stock, ledger, schedule); callers check it is allowed. */
+    private Invoice applyCancel(Invoice invoice, String reason) {
+        Long id = invoice.getId();
         boolean wasPosted = !"DRAFT".equals(invoice.getStatus());
         invoice.setStatus("CANCELLED");
         invoice.setCancelledReason(reason);
         invoice.setBalanceDue(BigDecimal.ZERO);
         Invoice saved = invoiceRepository.save(invoice);
         bundleService.cancelForInvoice(saved.getId(), reason);
+        cancelInstallationTasks(saved.getId());
         // Put counter-sale stock back on cancellation (each product line remembers its warehouse).
         if ("COUNTER_SALE".equals(saved.getInvoiceType())) {
             for (InvoiceItem item : invoiceItemRepository.findByInvoiceId(saved.getId())) {
@@ -811,36 +821,71 @@ public class FinanceService {
         return saved;
     }
 
+    /** What deleting a bill would touch — shown to the admin before they confirm. */
+    public Map<String, Object> deleteImpact(Long id) {
+        Invoice invoice = getInvoice(id);
+        int paymentCount = 0;
+        BigDecimal paymentTotal = BigDecimal.ZERO;
+        for (CustomerPayment p : paymentRepository.findByInvoiceId(id)) {
+            if (Boolean.TRUE.equals(p.getIsDeleted())) continue;
+            paymentCount++;
+            if ("CONFIRMED".equals(p.getStatus())) paymentTotal = paymentTotal.add(p.getAmount());
+        }
+        boolean restock = "COUNTER_SALE".equals(invoice.getInvoiceType()) && !"CANCELLED".equals(invoice.getStatus())
+                && invoiceItemRepository.findByInvoiceId(id).stream()
+                    .anyMatch(i -> i.getProductId() != null && i.getSourceWarehouseId() != null);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("paymentCount", paymentCount);
+        out.put("paymentTotal", paymentTotal);
+        out.put("orderCodes", bundleRepository.findByInvoiceIdAndIsDeletedFalseOrderByBundleNoAsc(id).stream()
+                .map(com.arudra.crm.entity.Bundle::getCode).toList());
+        out.put("restock", restock);
+        out.put("installationTasks", openInstallationTasks(id).size());
+        out.put("blockedReason", deleteBlockedReason(invoice));
+        return out;
+    }
+
     /**
-     * Deletes an invoice from the project. A draft never reached the books, so it is simply removed.
-     * An issued/paid one is first detached from its payments (the money stays recorded in Payments,
-     * ready to link to another invoice), then cancelled with the ledger reversal, then hidden.
+     * Deletes a wrongly made bill: it is cancelled (stock back, ledger reversed), its orders and open
+     * installation task are removed, and it is hidden. Nothing is erased — the row keeps the remark and
+     * who deleted it. With {@code removePayments} the money recorded on it is deleted too; otherwise it
+     * stays in Payments, unlinked, ready to link to the right bill.
      */
     @Transactional
-    public void deleteInvoice(Long id, String remark, User user) {
-        if (remark == null || remark.isBlank()) throw new RuntimeException("A remark is required to delete an invoice");
+    public void deleteInvoice(Long id, String remark, boolean removePayments, User user) {
+        if (remark == null || remark.isBlank()) throw new IllegalArgumentException("A remark is required to delete an invoice");
         Invoice invoice = getInvoice(id);
         if (Boolean.TRUE.equals(invoice.getIsDeleted())) return;
-        boolean draft = "DRAFT".equals(invoice.getStatus());
-        if (!draft && !"CANCELLED".equals(invoice.getStatus())) {
-            for (CustomerPayment p : paymentRepository.findByInvoiceId(id)) {
-                p.setInvoice(null);
-                paymentRepository.save(p);
-            }
-            recalculateInvoice(id);
-            cancelInvoice(id, "Deleted: " + remark.trim());
-            invoice = getInvoice(id);
-        } else if (draft) {
-            for (CustomerPayment p : paymentRepository.findByInvoiceId(id)) {
+        String blocked = deleteBlockedReason(invoice);
+        if (blocked != null) throw new IllegalStateException(blocked);
+        String why = "Deleted: " + remark.trim();
+
+        for (CustomerPayment p : paymentRepository.findByInvoiceId(id)) {
+            if (Boolean.TRUE.equals(p.getIsDeleted())) continue;
+            if (removePayments) {
+                deletePayment(p.getId(), "Bill " + invoice.getInvoiceNumber() + " deleted: " + remark.trim(), user);
+            } else {
                 p.setInvoice(null);
                 paymentRepository.save(p);
             }
         }
+        for (CreditDebitNote n : noteRepository.findByInvoiceId(id)) {
+            if ("ACTIVE".equals(n.getStatus()) && !Boolean.TRUE.equals(n.getIsDeleted())) cancelNote(n.getId());
+        }
+
+        boolean draft = "DRAFT".equals(invoice.getStatus());
+        if (!draft && !"CANCELLED".equals(invoice.getStatus())) {
+            recalculateInvoice(id);
+            invoice = applyCancel(getInvoice(id), why);
+        }
+        bundleService.deleteForInvoice(id, why, user);
+        cancelInstallationTasks(id);
+
         invoice.setShareOnQuote(false);
         invoice.setIsDeleted(true);
         invoice.setDeletedAt(LocalDateTime.now());
         invoice.setDeletedBy(user == null ? null : user.getEmail());
-        if (draft) invoice.setCancelledReason("Deleted: " + remark.trim());
+        if (draft) invoice.setCancelledReason(why);
         invoiceRepository.save(invoice);
         if (invoice.getPaymentSchedule() != null && draft) {
             scheduleRepository.findById(invoice.getPaymentSchedule().getId()).ifPresent(s -> {
@@ -849,6 +894,39 @@ public class FinanceService {
                 scheduleRepository.save(s);
             });
         }
+    }
+
+    private String deleteBlockedReason(Invoice invoice) {
+        if (!"CANCELLED".equals(invoice.getStatus()) && hasProductReturn(invoice.getId())) {
+            return "A product return was taken against this bill — it can't be deleted";
+        }
+        if (refundRepository.findByInvoiceIdAndIsDeletedFalse(invoice.getId()).stream()
+                .anyMatch(r -> !"REJECTED".equals(r.getStatus()))) {
+            return "A refund is recorded against this bill — it can't be deleted";
+        }
+        return null;
+    }
+
+    private boolean hasProductReturn(Long invoiceId) {
+        return invoiceItemRepository.findByInvoiceId(invoiceId).stream()
+                .anyMatch(i -> returnItemRepository.totalReturnedForInvoiceItem(i.getId()) > 0);
+    }
+
+    /** A return already put goods back and credited the customer; cancelling on top would do both twice. */
+    private void requireNoProductReturn(Long invoiceId) {
+        if (hasProductReturn(invoiceId)) {
+            throw new IllegalStateException("A product return was taken against this bill — it can't be cancelled");
+        }
+    }
+
+    private List<Task> openInstallationTasks(Long invoiceId) {
+        return taskRepository.findByInvoiceIdAndSource(invoiceId, "MANUAL").stream()
+                .filter(t -> !"COMPLETED".equals(t.getStatus()) && !"CANCELLED".equals(t.getStatus()))
+                .toList();
+    }
+
+    private void cancelInstallationTasks(Long invoiceId) {
+        openInstallationTasks(invoiceId).forEach(taskLifecycleService::cancel);
     }
 
     /** Show / hide an issued invoice on the customer's quotation link; keeps the PDF snapshot sent with it. */

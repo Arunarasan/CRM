@@ -19,6 +19,7 @@ import {
 import { useAuth } from "@/hooks/useAuth";
 import { toast } from "@/components/ui/toast";
 import DeleteWithRemarkDialog from "@/components/DeleteWithRemarkDialog";
+import DeleteInvoiceDialog from "@/components/billing/DeleteInvoiceDialog";
 import { openInvoicePdf, shareInvoiceWhatsApp, buildInvoicePdfFile } from "./printInvoice";
 import InvoiceShareDialog from "./InvoiceShareDialog";
 import { uploadFile } from "@/lib/uploadFile";
@@ -333,12 +334,7 @@ export default function ProjectPaymentsTab({ project, onChanged, mode = "billing
           onSendPdf={customerPhone ? () => sendWhatsApp(shareInv) : undefined}
           onClose={() => setShareInvId(null)} />
       )}
-      <DeleteWithRemarkDialog open={!!deleteInv} title={`Delete ${deleteInv?.invoiceNumber ?? "invoice"}`} subject="Invoice"
-        hint={deleteInv && deleteInv.status !== "DRAFT"
-          ? "This invoice is issued: it will be cancelled and removed from the list, and any payments on it are kept in Payments, unlinked."
-          : "This draft invoice will be removed."}
-        onClose={() => setDeleteInv(null)}
-        onConfirm={(reason) => financeApi.deleteInvoice(deleteInv!.id, reason)}
+      <DeleteInvoiceDialog invoice={deleteInv} onClose={() => setDeleteInv(null)}
         onDone={() => { reloadAll(); onChanged?.(); }} />
       {payFor && (
         <MarkPaidDialog

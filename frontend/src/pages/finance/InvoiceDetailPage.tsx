@@ -21,7 +21,9 @@ import { fetchCompanyProfile, type CompanyProfile } from "@/lib/companyProfile";
 import InvoiceBundles from "@/components/bundles/InvoiceBundles";
 import { resolveFileUrl } from "@/lib/uploadFile";
 import { resolveBillTo } from "@/lib/billTo";
-import { ArrowLeft, CheckCircle2, Send, XCircle, IndianRupee, RotateCcw, Printer, ChevronDown, MoreHorizontal, MessageCircle, Phone, MapPin, User, Pencil } from "lucide-react";
+import { ArrowLeft, CheckCircle2, Send, XCircle, IndianRupee, RotateCcw, Printer, ChevronDown, MoreHorizontal, MessageCircle, Phone, MapPin, User, Pencil, Trash2 } from "lucide-react";
+import { useAuth } from "@/hooks/useAuth";
+import DeleteInvoiceDialog from "@/components/billing/DeleteInvoiceDialog";
 
 export default function InvoiceDetailPage() {
   const { id } = useParams();
@@ -39,6 +41,8 @@ export default function InvoiceDetailPage() {
   const [notFound, setNotFound] = useState(false);
 
   const [payOpen, setPayOpen] = useState(false);
+  const { roleNames } = useAuth();
+  const [deleting, setDeleting] = useState(false);
   const [payAmount, setPayAmount] = useState("");
   const [payMethod, setPayMethod] = useState<string>("BANK_TRANSFER");
   const [payRef, setPayRef] = useState("");
@@ -124,6 +128,7 @@ export default function InvoiceDetailPage() {
   const canCancel = !["CANCELLED", "PAID"].includes(inv.status);
   const canEditBill = (inv.invoiceType as string) === "COUNTER_SALE" && inv.status !== "CANCELLED";
   const canUnpay = (inv.amountPaid ?? 0) > 0 && inv.status !== "CANCELLED";
+  const canDelete = roleNames.includes("ROLE_ADMIN");
 
   const due = dueInfo(inv);
   const wa = canPay ? waReminderHref(inv, company?.name || "JB Decor") : null;
@@ -180,7 +185,7 @@ export default function InvoiceDetailPage() {
           {primary && (
             <Button size="sm" disabled={busy} onClick={primary.onClick} className="active:scale-[0.98]"><primary.icon className="w-4 h-4 mr-1" /> {primary.label}</Button>
           )}
-          {(canUnpay || canCancel || canEditBill || wa) && (
+          {(canUnpay || canCancel || canEditBill || canDelete || wa) && (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button size="sm" variant="outline" aria-label="More actions"><MoreHorizontal className="w-4 h-4" /></Button>
@@ -190,6 +195,7 @@ export default function InvoiceDetailPage() {
                 {canEditBill && <DropdownMenuItem onClick={() => navigate(`/billing/counter-sale?edit=${inv.id}`)}><Pencil className="mr-2 h-4 w-4" /> Edit bill</DropdownMenuItem>}
                 {canUnpay && <DropdownMenuItem onClick={() => run(() => financeApi.markInvoiceUnpaid(invId), "Payment reversed.")}><RotateCcw className="mr-2 h-4 w-4" /> Mark unpaid</DropdownMenuItem>}
                 {canCancel && <DropdownMenuItem onClick={cancel} className="text-red-600 focus:text-red-700"><XCircle className="mr-2 h-4 w-4" /> Cancel invoice</DropdownMenuItem>}
+                {canDelete && <DropdownMenuItem onClick={() => setDeleting(true)} className="text-red-600 focus:text-red-700"><Trash2 className="mr-2 h-4 w-4" /> Delete invoice</DropdownMenuItem>}
               </DropdownMenuContent>
             </DropdownMenu>
           )}
@@ -363,6 +369,8 @@ export default function InvoiceDetailPage() {
       </div>
 
       <TermsCard inv={inv} onSaved={(u) => setInv(u)} canEdit={inv.status !== "CANCELLED"} />
+      <DeleteInvoiceDialog invoice={deleting ? inv : null} onClose={() => setDeleting(false)}
+        onDone={() => navigate("/billing/invoices", { replace: true })} />
     </div>
   );
 }
