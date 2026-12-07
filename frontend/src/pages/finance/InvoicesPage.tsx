@@ -13,7 +13,9 @@ import {
 import {
   InvoiceStatusBadge, PaidBar, dueInfo, fmtDay, inr, invoiceTypeLabel, waReminderHref,
 } from "@/components/billing/billing-ui";
-import { FileText, IndianRupee, MessageCircle, MoreHorizontal, Pencil, Plus, Printer, Search, X } from "lucide-react";
+import { FileText, IndianRupee, MessageCircle, MoreHorizontal, Pencil, Plus, Printer, Search, Trash2, X } from "lucide-react";
+import { useAuth } from "@/hooks/useAuth";
+import DeleteInvoiceDialog from "@/components/billing/DeleteInvoiceDialog";
 
 /** Status buttons: the questions people ask of the list. */
 const STATUS_CHIPS: { id: string; label: string }[] = [
@@ -43,6 +45,11 @@ export default function InvoicesPage() {
   const [search, setSearch] = useState("");
   const [range, setRange] = useState<Range>("all");
   const [custom, setCustom] = useState({ from: "", to: "" });
+  const { roleNames } = useAuth();
+  const canDelete = roleNames.includes("ROLE_ADMIN");
+  const [deleting, setDeleting] = useState<Invoice | null>(null);
+  /** Bumped after a delete so the list and the status counts reload. */
+  const [version, setVersion] = useState(0);
 
   const { from, to } = useMemo(() => {
     const now = new Date();
@@ -61,7 +68,7 @@ export default function InvoicesPage() {
         .then(setData).catch(() => setData(null)).finally(() => setLoading(false));
     }, search ? 250 : 0);
     return () => clearTimeout(t);
-  }, [page, status, invoiceType, search, from, to]);
+  }, [page, status, invoiceType, search, from, to, version]);
   useEffect(() => load(), [load]);
 
   // Count per status button (same type / search / dates), one tiny request each.
@@ -72,7 +79,7 @@ export default function InvoicesPage() {
         .then((r) => [c.id, r.totalElements] as const).catch(() => [c.id, 0] as const)))
       .then((pairs) => { if (alive) setCounts(Object.fromEntries(pairs)); });
     return () => { alive = false; };
-  }, [invoiceType, search, from, to]);
+  }, [invoiceType, search, from, to, version]);
 
   const rows = data?.content ?? [];
   const filtered = !!(status || invoiceType || search || range !== "all");
@@ -186,6 +193,7 @@ export default function InvoicesPage() {
                         }}><MessageCircle className="mr-2 h-4 w-4" /> WhatsApp PDF</DropdownMenuItem>}
                         {(i.invoiceType as string) === "COUNTER_SALE" && i.status !== "CANCELLED" && <DropdownMenuItem onClick={() => navigate(`/billing/counter-sale?edit=${i.id}`)}><Pencil className="mr-2 h-4 w-4" /> Edit bill</DropdownMenuItem>}
                         {open && wa && <DropdownMenuItem onClick={() => window.open(wa, "_blank", "noopener")}><MessageCircle className="mr-2 h-4 w-4" /> WhatsApp reminder</DropdownMenuItem>}
+                        {canDelete && <DropdownMenuItem onClick={() => setDeleting(i)} className="text-red-600 focus:text-red-700"><Trash2 className="mr-2 h-4 w-4" /> Delete invoice</DropdownMenuItem>}
                       </DropdownMenuContent>
                     </DropdownMenu>
                   </td>
@@ -228,6 +236,8 @@ export default function InvoicesPage() {
           </div>
         </div>
       )}
+
+      <DeleteInvoiceDialog invoice={deleting} onClose={() => setDeleting(null)} onDone={() => setVersion((v) => v + 1)} />
     </div>
   );
 }

@@ -60,4 +60,6 @@ public interface TaskRepository extends JpaRepository<Task, Long> {
 
     /** A counter-sale bill's installation task (source MANUAL; order tasks are source BUNDLE). */
     java.util.Optional<Task> findFirstByInvoiceIdAndSourceAndStatusNotOrderByIdAsc(Long invoiceId, String source, String status);
+
+    java.util.List<Task> findByInvoiceIdAndSource(Long invoiceId, String source);
 }

@@ -429,3 +429,12 @@ export interface SalesReturnItem {
   gstRate?: number | null;
   lineTotal: number;
 }
+
+export interface InvoiceDeleteImpact {
+  paymentCount: number;
+  paymentTotal: number;
+  orderCodes: string[];
+  restock: boolean;
+  installationTasks: number;
+  blockedReason: string | null;
+}

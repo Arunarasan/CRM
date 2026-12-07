@@ -12,7 +12,8 @@ import { specToJson } from "./workSpec";
 import { printBundleStickers, getLabelSize, setLabelSize, LABEL_SIZES, type LabelSize } from "./printStickers";
 import HandoverDialog from "./HandoverDialog";
 import { useAuth } from "@/hooks/useAuth";
-import { Package, Printer, Plus, HandCoins } from "lucide-react";
+import { Package, Printer, Plus, HandCoins, Trash2 } from "lucide-react";
+import DeleteWithRemarkDialog from "@/components/DeleteWithRemarkDialog";
 
 /**
  * "Bundles" card on a bill: the stickered work bundles raised for it, a sticker print (size picker),
@@ -39,7 +40,9 @@ export default function InvoiceBundles({
   const [blocked, setBlocked] = useState(false);
   const autoDone = useRef(false);
   const [handoverOpen, setHandoverOpen] = useState(false);
-  const { hasAnyAuthority } = useAuth();
+  const { hasAnyAuthority, roleNames } = useAuth();
+  const canDelete = roleNames.includes("ROLE_ADMIN");
+  const [deleting, setDeleting] = useState<Bundle | null>(null);
   const canMove = hasAnyAuthority(["BUNDLE_MOVE", "BUNDLE_WRITE"]);
 
   const load = useCallback(() => {
@@ -104,6 +107,9 @@ export default function InvoiceBundles({
               {b.handoverMode === "INSTALL" && <span className="text-sky-700">· install{b.installerName ? ` by ${b.installerName}` : ""}</span>}
               {b.dueDate && <span className={b.overdue ? "text-red-600 font-medium" : "text-slate-500"}>· due {b.dueDate}</span>}
               <button className="ml-auto text-xs text-slate-500 hover:text-slate-800 hover:underline" onClick={() => print([b])}>Sticker</button>
+              {canDelete && (
+                <button className="text-slate-400 hover:text-rose-600" aria-label={`Delete order ${b.code}`} title="Delete order" onClick={() => setDeleting(b)}><Trash2 className="h-3.5 w-3.5" /></button>
+              )}
             </li>
           ))}
         </ul>
@@ -112,6 +118,11 @@ export default function InvoiceBundles({
         <HandoverDialog bundles={bundles} onClose={() => setHandoverOpen(false)}
           onDone={() => { setHandoverOpen(false); load(); onChanged?.(); }} />
       )}
+      <DeleteWithRemarkDialog open={!!deleting} title={`Delete order ${deleting?.code ?? ""}`} subject="Order"
+        hint="The order and its work task are removed. The bill is not changed."
+        onClose={() => setDeleting(null)}
+        onConfirm={(reason) => bundleApi.remove(deleting!.id, reason)}
+        onDone={() => { load(); onChanged?.(); }} />
       {createOpen && (
         <CreateBundleDialog invoiceId={invoiceId} items={items} onClose={() => setCreateOpen(false)}
           onCreated={(created) => { setCreateOpen(false); load(); print(created); }} />

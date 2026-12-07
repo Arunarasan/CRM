@@ -42,8 +42,10 @@ export const financeApi = {
   sendInvoice: (id: number) => api.post<Invoice>(`${BASE}/invoices/${id}/send`).then((r) => r.data),
   cancelInvoice: (id: number, reason?: string) =>
     api.post<Invoice>(`${BASE}/invoices/${id}/cancel${qs({ reason })}`).then((r) => r.data),
-  deleteInvoice: (id: number, remark: string) =>
-    api.delete(`${BASE}/invoices/${id}${qs({ remark })}`).then((r) => r.data),
+  getInvoiceDeleteImpact: (id: number) =>
+    api.get<import("@/types/finance").InvoiceDeleteImpact>(`${BASE}/invoices/${id}/delete-impact`).then((r) => r.data),
+  deleteInvoice: (id: number, remark: string, removePayments: boolean) =>
+    api.delete(`${BASE}/invoices/${id}${qs({ remark, removePayments })}`).then((r) => r.data),
   /** Customer invoice link (/invoice/{token}): made on first share, then reused; can be turned off or replaced. */
   getInvoiceShare: (id: number) => api.get<InvoiceShareState>(`${BASE}/invoices/${id}/share`).then((r) => r.data),
   shareInvoice: (id: number) => api.post<InvoiceShareState>(`${BASE}/invoices/${id}/share`).then((r) => r.data),
