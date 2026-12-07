@@ -58,6 +58,11 @@ export default function InstallTaskView({ task, info, locked, onChanged }: {
         <div className="mb-2.5 flex items-center gap-2">
           <Package className="h-4 w-4 text-[#9B6B32]" />
           <h3 className="flex-1 text-[13px] font-bold uppercase tracking-wide text-[#1A211E]">{t('pw.is.ordersToInstall')}</h3>
+          {!info.installed && (info.items ?? []).some((i) => i.delivered) && (
+            <span className="text-[12px] font-semibold text-[#7A817C]">
+              {t('pw.is.partOf', { done: (info.items ?? []).filter((i) => i.delivered).length, total: (info.items ?? []).length })}
+            </span>
+          )}
         </div>
         <ul className="flex flex-col gap-2">
           {info.orders.map((o) => {
@@ -76,6 +81,7 @@ export default function InstallTaskView({ task, info, locked, onChanged }: {
         <p className={`mt-2.5 rounded-lg px-2.5 py-2 text-[12.5px] ${info.installed || info.ready ? 'bg-[#E6F2EC] text-[#0A573B]' : 'bg-[#FFF6E5] text-[#8A5A12]'}`}>
           {info.installed ? t('pw.is.installedDone')
             : info.ready ? t('pw.is.readyShort')
+            : (info.items ?? []).some((i) => i.ready) ? t('pw.is.someReady')
             : t('pw.is.stillMade')}
         </p>
       </div>

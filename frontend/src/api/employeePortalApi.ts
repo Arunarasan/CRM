@@ -110,6 +110,7 @@ export const employeePortalApi = {
   deliverOrder: (id: number, body: {
     deliveredTo?: string; note?: string; photoUrl?: string;
     payments?: { method: string; amount: number; referenceNumber?: string }[];
+    itemIds?: number[];
   }) => api.post<Bundle>(`${BASE}/deliveries/${id}/deliver`, body).then((r) => r.data),
 
   leaves: () => api.get<LeaveRequestEntry[]>(`${BASE}/leaves`).then((r) => r.data),

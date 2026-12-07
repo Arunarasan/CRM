@@ -6,6 +6,7 @@ import { BaseInput } from '@/components/ui/input';
 import { toast } from '@/components/ui/toast';
 import { apiError } from '@/lib/apiError';
 import { resolveFileUrl, uploadFile } from '@/lib/uploadFile';
+import ProductPicker from '@/components/bundles/ProductPicker';
 import PhotoPickButtons from '@/pages/employeeTasks/components/PhotoPickButtons';
 import { EmptyState, inr } from '@/pages/employeePortal/_shared';
 import { useT, rich, dateLocale } from '@/i18n';
@@ -16,14 +17,16 @@ const due = (b: Bundle) => Math.max(0, Number(b.balanceDue ?? 0));
 const dayText = (s: string | null | undefined, loc: string) => (s ? new Date(s).toLocaleDateString(loc, { day: 'numeric', month: 'short' }) : '');
 
 export interface DeliverBody {
+  itemIds?: number[];
   deliveredTo?: string; note?: string; photoUrl?: string;
   payments?: { method: string; amount: number; referenceNumber?: string }[];
 }
 
 /**
  * Goods Delivery (employee portal Requests tab and the admin Orders → Goods Delivery page): orders that are Completed — and ones still in Process — waiting to go to
- * the customer. The delivery person opens one, collects the pending amount, and marks it Delivered. An order
- * still in Process needs a remark; admins are told. Whatever is owed on the bill must be collected in full.
+ * the customer. The delivery person opens one, ticks the products going out (or all of them), and marks them
+ * Delivered. Products not ready need a remark; admins are told. The bill's balance may stay open until its
+ * last products, which need it collected in full.
  */
 export default function GoodsDeliveryView({ loadOrders, deliver }: {
   loadOrders: () => Promise<Bundle[]>;
@@ -50,8 +53,8 @@ export default function GoodsDeliveryView({ loadOrders, deliver }: {
       [o.code, o.groupCode, o.customerName, o.invoiceNumber].some((v) => (v ?? '').toLowerCase().includes(q))
       || (qDigits.length >= 3 && (o.customerPhone ?? '').replace(/\D/g, '').includes(qDigits)));
   }, [orders, query]);
-  const ready = useMemo(() => matches.filter((o) => o.status === 'COMPLETED'), [matches]);
-  const inProcess = useMemo(() => matches.filter((o) => o.status === 'PROCESS'), [matches]);
+  const ready = useMemo(() => matches.filter((o) => (o.readyCount ?? 0) > 0), [matches]);
+  const inProcess = useMemo(() => matches.filter((o) => !o.readyCount), [matches]);
   const list = tab === 'READY' ? ready : inProcess;
 
   return (
@@ -105,7 +108,7 @@ export default function GoodsDeliveryView({ loadOrders, deliver }: {
                 </div>
                 <p className="mt-1.5 flex items-center gap-1.5 text-xs text-muted-foreground">
                   <Package className="h-3.5 w-3.5" />
-                  {t('pw.gd.items', { n: o.itemCount })}
+                  {o.deliveredCount ? t('pw.gd.partOf', { done: o.deliveredCount, total: o.itemCount }) : t('pw.gd.items', { n: o.itemCount })}
                   {o.handoverMode === 'DELIVERY' && <><Truck className="ml-1 h-3.5 w-3.5" /> {t('pw.gd.delivery')}</>}
                   {o.dueDate && <span className="ml-auto">{t('pw.gd.dueOn', { date: dayText(o.dueDate, dateLocale(lang)) })}</span>}
                 </p>
@@ -125,9 +128,18 @@ export function DeliverSheet({ order, deliver: sendDelivery, onClose, onDone }: 
 }) {
   const { t } = useT();
   const owed = due(order);
-  const early = order.status !== 'COMPLETED';
+  const items = order.items ?? [];
+  const pending = items.filter((i) => !i.deliveredAt);
+  const [picked, setPicked] = useState<Set<number>>(() => {
+    const made = pending.filter((i) => i.ready);
+    return new Set((made.length ? made : pending).map((i) => i.id));
+  });
+  const early = pending.some((i) => picked.has(i.id) && !i.ready);
+  // These are the bill's last products — only then must the whole balance be collected.
+  const last = picked.size >= pending.length + (order.otherPendingOnBill ?? 0);
   const [method, setMethod] = useState('CASH');
-  const [amount, setAmount] = useState(owed > 0 ? String(owed) : '');
+  const [amount, setAmount] = useState('');
+  useEffect(() => { setAmount(last && owed > 0 ? String(owed) : ''); }, [last, owed]);
   const [reference, setReference] = useState('');
   const [deliveredTo, setDeliveredTo] = useState('');
   const [note, setNote] = useState('');
@@ -137,8 +149,9 @@ export function DeliverSheet({ order, deliver: sendDelivery, onClose, onDone }: 
   const [error, setError] = useState('');
 
   const paying = Number(amount) || 0;
-  const short = owed - paying > 0.004;
-  const blocked = saving || uploading || short || (early && !note.trim());
+  const short = last && owed - paying > 0.004;
+  const over = paying - owed > 0.004;
+  const blocked = saving || uploading || short || over || picked.size === 0 || (early && !note.trim());
 
   const upload = async (files: File[]) => {
     if (!files[0]) return;
@@ -152,12 +165,13 @@ export function DeliverSheet({ order, deliver: sendDelivery, onClose, onDone }: 
     setSaving(true); setError('');
     try {
       await sendDelivery(order.id, {
+        itemIds: [...picked],
         deliveredTo: deliveredTo.trim() || undefined,
         note: note.trim() || undefined,
         photoUrl: photoUrl || undefined,
-        payments: owed > 0 ? [{ method, amount: paying, referenceNumber: reference.trim() || undefined }] : undefined,
+        payments: paying > 0 ? [{ method, amount: paying, referenceNumber: reference.trim() || undefined }] : undefined,
       });
-      toast.success(owed > 0 ? t('pw.gd.collectedToast', { code: order.code, amount: inr(paying) }) : t('pw.gd.deliveredToast', { code: order.code }));
+      toast.success(paying > 0 ? t('pw.gd.collectedToast', { code: order.code, amount: inr(paying) }) : t('pw.gd.deliveredToast', { code: order.code }));
       onDone();
     } catch (e) {
       setError(apiError(e, t('pw.gd.deliverFailed')));
@@ -177,14 +191,14 @@ export function DeliverSheet({ order, deliver: sendDelivery, onClose, onDone }: 
             {order.invoiceNumber && <span>{t('pw.gd.bill', { no: order.invoiceNumber })}</span>}
             {order.handoverMode === 'DELIVERY' && <span className="flex items-center gap-1"><MapPin className="h-3.5 w-3.5" /> {t('pw.gd.delivery')}</span>}
           </div>
-          <ul className="mt-2 flex flex-col gap-0.5 border-t pt-2 text-[13px]">
-            {(order.items ?? []).map((i) => (
-              <li key={i.id} className="flex justify-between gap-2">
-                <span className="min-w-0 truncate">{i.description}</span>
-                <span className="shrink-0 text-muted-foreground">× {Number(i.quantity)}{i.unit ? ` ${i.unit}` : ''}</span>
-              </li>
-            ))}
-          </ul>
+          <div className="mt-2 border-t pt-1">
+            <ProductPicker picked={picked} onChange={setPicked} allowUnready
+              text={{ selectAll: t('pw.gd.selectAll'), ready: t('pw.gd.ready'), notReady: t('pw.gd.notReady'), delivered: t('pw.gd.delivered') }}
+              items={items.map((i) => ({
+                id: i.id, label: i.description, sub: `× ${Number(i.quantity)}${i.unit ? ` ${i.unit}` : ''}`,
+                ready: !!i.ready, delivered: !!i.deliveredAt,
+              }))} />
+          </div>
         </div>
 
         {early && (
@@ -212,6 +226,8 @@ export function DeliverSheet({ order, deliver: sendDelivery, onClose, onDone }: 
                 className="mt-2 w-full rounded-lg border bg-white px-3 py-2 text-sm" />
             )}
             {short && <p className="mt-1.5 text-xs text-red-700">{t('pw.gd.collectFull', { amount: inr(owed) })}</p>}
+            {over && <p className="mt-1.5 text-xs text-red-700">{t('pw.gd.overDue', { amount: inr(owed) })}</p>}
+            {!last && !over && <p className="mt-1.5 text-xs text-slate-600">{t('pw.gd.payLater')}</p>}
           </div>
         ) : (
           <p className="flex items-center gap-1.5 rounded-lg bg-emerald-50 px-3 py-2 text-sm font-medium text-emerald-800">
@@ -239,7 +255,7 @@ export function DeliverSheet({ order, deliver: sendDelivery, onClose, onDone }: 
         <button onClick={deliver} disabled={blocked}
           className="flex items-center justify-center gap-2 rounded-xl bg-emerald-700 py-3 text-sm font-semibold text-white disabled:opacity-50">
           {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
-          {owed > 0 ? t('pw.gd.deliverCollect', { amount: inr(paying) }) : t('pw.gd.markDelivered')}
+          {paying > 0 ? t('pw.gd.deliverCollect', { amount: inr(paying) }) : t('pw.gd.markDelivered')}
         </button>
       </DialogContent>
     </Dialog>

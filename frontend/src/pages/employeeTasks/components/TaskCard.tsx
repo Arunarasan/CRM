@@ -127,7 +127,7 @@ export default function TaskCard({
     const io = task.installOrder;
     const owed = Number(io.balanceDue ?? 0);
     const tag = io.installed ? { t: t('pw.card.installed'), c: 'bg-[#E6F2EC] text-[#0A573B]' }
-      : io.ready ? { t: t('pw.card.ready'), c: 'bg-[#E6F2EC] text-[#0A573B]' } : { t: t('pw.card.beingMade'), c: 'bg-[#FFF3DD] text-[#8A5A12]' };
+      : io.ready || io.items?.some((i) => i.ready) ? { t: t('pw.card.ready'), c: 'bg-[#E6F2EC] text-[#0A573B]' } : { t: t('pw.card.beingMade'), c: 'bg-[#FFF3DD] text-[#8A5A12]' };
     return (
       <SwipeActions actions={swipe} onTap={open}>
         <div className={`rounded-2xl border border-l-4 border-[#ECEAE5] ${io.ready && !io.installed ? 'border-l-[#0A7A4B]' : 'border-l-[#C58A1B]'} bg-white px-4 py-3.5 shadow-[0_2px_10px_rgba(0,35,22,0.05)] active:bg-[#F7F8F6]`}>

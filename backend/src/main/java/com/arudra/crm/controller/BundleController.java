@@ -2,6 +2,7 @@ package com.arudra.crm.controller;
 
 import com.arudra.crm.dto.BundleRequests;
 import com.arudra.crm.dto.BundleView;
+import com.arudra.crm.entity.User;
 import com.arudra.crm.security.CurrentUserService;
 import com.arudra.crm.service.BundleService;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -82,7 +83,7 @@ public class BundleController {
         return ResponseEntity.ok(bundleService.deliveryQueue());
     }
 
-    /** Deliver one order: collect the full pending amount, mark it Delivered (Process orders need a remark). */
+    /** Deliver one order or some of its products (the bill's last delivery needs the full amount). */
     @PostMapping("/{id}/deliver")
     @PreAuthorize(MOVE)
     public ResponseEntity<BundleView> deliver(@PathVariable Long id, @RequestBody BundleRequests.Handover req) {
@@ -122,7 +123,10 @@ public class BundleController {
     @PutMapping("/{id}")
     @PreAuthorize(WRITE)
     public ResponseEntity<BundleView> update(@PathVariable Long id, @RequestBody BundleRequests.Update req) {
-        return ResponseEntity.ok(bundleService.update(id, req, currentUserService.getCurrentUser()));
+        User user = currentUserService.getCurrentUser();
+        BundleView view = bundleService.update(id, req, user);
+        boolean ticked = req.items != null && req.items.stream().anyMatch(i -> i != null && (i.done != null || i.progress != null));
+        return ResponseEntity.ok(ticked ? bundleService.completeIfAllReady(id, user) : view);
     }
 
     /** Admin only; remark required. For an order made by mistake — the bill is not changed. */

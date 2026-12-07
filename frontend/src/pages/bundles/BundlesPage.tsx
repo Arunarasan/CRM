@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
   bundleApi, extractBundleCode, BUNDLE_STATUS_LABELS, BUNDLE_STATUS_STYLES, BUNDLE_NEXT_ACTION, HANDOVER_LABELS, statusLabel,
-  type Bundle, type BundleSummary,
+  type Bundle, type BundleSummary, itemsText
 } from "@/api/bundleApi";
 import BarcodeScanner from "@/pages/inventory/components/BarcodeScanner";
 import HandoverDialog from "@/components/bundles/HandoverDialog";
@@ -215,7 +215,7 @@ export default function BundlesPage() {
     { key: "customer", header: "Customer", cell: (b) => (
       <div><div className="text-sm">{b.customerName || "Walk-in"}</div><div className="text-xs text-muted-foreground">{b.customerPhone}</div></div>
     ) },
-    { key: "items", header: "Items", cell: (b) => <span className="text-sm">{b.itemCount}</span> },
+    { key: "items", header: "Items", cell: (b) => <span className="text-sm">{b.deliveredCount && b.status !== "DELIVERED" ? itemsText(b) : b.itemCount}</span> },
     { key: "status", header: "Status", cell: (b) => <StatusPill status={b.status} handoverMode={b.handoverMode} /> },
     { key: "owner", header: "Tailor", cell: (b) => <Owner name={b.handoverMode === "INSTALL" && b.installerName ? b.installerName : b.assigneeName} /> },
     {
@@ -378,7 +378,7 @@ export default function BundlesPage() {
                     <StatusPill status={b.status} handoverMode={b.handoverMode} />
                   </div>
                   <div className="font-semibold truncate">{b.customerName || "Walk-in"}</div>
-                  <div className="text-xs text-muted-foreground truncate">{b.itemCount} item{b.itemCount === 1 ? "" : "s"}{b.assigneeName ? ` · ${b.assigneeName}` : ""}</div>
+                  <div className="text-xs text-muted-foreground truncate">{itemsText(b)}{b.assigneeName ? ` · ${b.assigneeName}` : ""}</div>
                   <div className="text-xs flex flex-wrap gap-x-2">
                     {d && <span className={d.tone}>{d.text}</span>}
                     {bal > 0 && <span className="font-semibold text-amber-600">{inr(bal)} due</span>}
@@ -521,7 +521,7 @@ function FoundPanel({ bundles, canMove, onClose, onReprint, onHandover }: {
             <Link to={`/bundles/${b.id}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5 hover:bg-slate-50">
               <span className="font-mono font-bold text-slate-800">{b.code}</span>
               <StatusPill status={b.status} handoverMode={b.handoverMode} />
-              <span className="text-slate-500">{b.itemCount} item{b.itemCount === 1 ? "" : "s"}</span>
+              <span className="text-slate-500">{itemsText(b)}</span>
               {b.rackLocation && <span className="text-slate-500">· {b.rackLocation}</span>}
               {b.dueDate && <span className={b.overdue ? "text-red-600" : "text-slate-500"}>· due {b.dueDate}</span>}
               <ChevronRight className="ml-auto w-4 h-4 text-slate-300" />
@@ -563,7 +563,7 @@ function OrderCard({ b, canMove, onMove }: { b: Bundle; canMove: boolean; onMove
           </div>
         </div>
         <div className="flex items-center justify-between gap-2 text-xs text-slate-500">
-          <span>{b.itemCount} item{b.itemCount === 1 ? "" : "s"}{b.rackLocation ? ` · ${b.rackLocation}` : ""}</span>
+          <span>{itemsText(b)}{b.rackLocation ? ` · ${b.rackLocation}` : ""}</span>
           {due && (
             <span className={`inline-flex items-center gap-1 ${due.tone}`}>
               {b.overdue ? <AlertTriangle className="w-3 h-3" /> : <Clock className="w-3 h-3" />}{due.text}

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { bundleApi, BUNDLE_STATUS_STYLES, statusLabel, type Bundle } from "@/api/bundleApi";
+import { bundleApi, BUNDLE_STATUS_STYLES, itemsText, statusLabel, type Bundle } from "@/api/bundleApi";
 import { useAuth } from "@/hooks/useAuth";
 import { apiError } from "@/lib/apiError";
 import { toast } from "@/components/ui/toast";
@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input, BaseInput } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import ImageCaptureField from "@/components/ImageCaptureField";
+import ProductPicker from "@/components/bundles/ProductPicker";
 import { Camera } from "lucide-react";
 
 const METHODS = [
@@ -19,9 +20,10 @@ const METHODS = [
 const inr = (n: number) => `₹${n.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
 
 /**
- * Hand orders to the customer in one step: tick the orders going out (every COMPLETED one of the bill
- * by default), collect what is still owed on the bill, record who took them. INSTALL orders read
- * "Mark installed". Staff can't hand over while money is due; a manager can, with a reason.
+ * Hand products to the customer: tick what is going out (everything ready by default, or all at once),
+ * collect money, record who took them. A balance may stay due while products of the bill remain; with
+ * the last ones staff must collect it all (a manager can leave it, with a reason). INSTALL orders read
+ * "Mark installed".
  */
 export default function HandoverDialog({ bundles, focusId, onClose, onDone }: {
   /** Candidate orders — usually every order of the bill. Closed ones are ignored. */
@@ -36,22 +38,31 @@ export default function HandoverDialog({ bundles, focusId, onClose, onDone }: {
   const canOverride = roleNames.includes("ROLE_ADMIN");
 
   const open = bundles.filter((b) => b.status !== "DELIVERED" && b.status !== "CANCELLED");
-  const [picked, setPicked] = useState<Set<number>>(
-    () => new Set(open.filter((b) => b.status === "COMPLETED" || b.id === focusId).map((b) => b.id)),
-  );
+  const pendingOf = (b: Bundle) => (b.items ?? []).filter((i) => !i.deliveredAt);
+  const [picked, setPicked] = useState<Set<number>>(() => {
+    const ready = open.flatMap((b) => pendingOf(b).filter((i) => i.ready));
+    const start = ready.length ? ready : canOverride ? open.filter((b) => b.id === focusId).flatMap(pendingOf) : [];
+    return new Set(start.map((i) => i.id));
+  });
+  const going = open.filter((b) => pendingOf(b).some((i) => picked.has(i.id)));
 
-  // balance per bill (each bill counted once)
+  // balance per bill, and whether these are the bill's last products
   const owed = useMemo(() => {
-    const bills = new Map<number, { number: string; due: number }>();
-    open.filter((b) => picked.has(b.id) && b.invoiceId).forEach((b) =>
-      bills.set(b.invoiceId!, { number: b.invoiceNumber ?? "", due: Number(b.balanceDue ?? 0) }));
-    return [...bills.values()];
+    const bills = new Map<number, { id: number; number: string; due: number; last: boolean }>();
+    open.filter((b) => b.invoiceId && pendingOf(b).some((i) => picked.has(i.id))).forEach((b) => {
+      const onBill = pendingOf(b).length + (b.otherPendingOnBill ?? 0);
+      const chosen = open.filter((x) => x.invoiceId === b.invoiceId)
+        .reduce((n, x) => n + pendingOf(x).filter((i) => picked.has(i.id)).length, 0);
+      bills.set(b.invoiceId!, { id: b.invoiceId!, number: b.invoiceNumber ?? "", due: Number(b.balanceDue ?? 0), last: chosen >= onBill });
+    });
+    return [...bills.values()].sort((x, y) => x.id - y.id);
   }, [open, picked]);
   const due = owed.reduce((s, x) => s + x.due, 0);
+  const mustPay = owed.filter((x) => x.last).reduce((s, x) => s + x.due, 0);
 
   const first = open[0];
   const [to, setTo] = useState(first?.customerName && first.customerName !== "Walk-in Customer" ? first.customerName : "");
-  const [amount, setAmount] = useState(due > 0 ? String(due) : "");
+  const [amount, setAmount] = useState(mustPay > 0 ? String(mustPay) : "");
   const [method, setMethod] = useState("CASH");
   const [ref, setRef] = useState("");
   const [note, setNote] = useState("");
@@ -59,33 +70,37 @@ export default function HandoverDialog({ bundles, focusId, onClose, onDone }: {
   const [showPhoto, setShowPhoto] = useState(false);
   const [allowDue, setAllowDue] = useState(false);
   const [busy, setBusy] = useState(false);
-  // ticking/unticking orders of another bill changes what is owed — default to collecting all of it
-  useEffect(() => { setAmount(due > 0 ? String(due) : ""); }, [due]);
+  // what must be collected changes with the ticks — suggest exactly that
+  useEffect(() => { setAmount(mustPay > 0 ? String(mustPay) : ""); }, [mustPay]);
 
   const paying = canCollect ? Math.max(0, Number(amount) || 0) : 0;
   const left = Math.max(0, Math.round((due - paying) * 100) / 100);
   const overpay = paying > due + 0.001;
-  const notReady = open.filter((b) => picked.has(b.id) && b.status !== "COMPLETED");
-  const blocked = picked.size === 0 || overpay
-    || (left > 0 && (!canOverride || !allowDue || !note.trim()))
-    || (notReady.length > 0 && !canOverride);
-
-  const toggle = (id: number) => setPicked((s) => {
-    const n = new Set(s);
-    if (n.has(id)) n.delete(id); else n.add(id);
-    return n;
+  // the server pays the oldest bill first — what stays due on bills that are being closed out
+  let rest = paying;
+  let shortOnLast = 0;
+  owed.forEach((x) => {
+    const take = Math.min(rest, x.due);
+    rest -= take;
+    if (x.last) shortOnLast += x.due - take;
   });
+  const mustExplain = shortOnLast > 0.004;
+  const notReady = open.flatMap(pendingOf).filter((i) => picked.has(i.id) && !i.ready);
+  const blocked = picked.size === 0 || overpay
+    || (mustExplain && (!canOverride || !allowDue || !note.trim()))
+    || (notReady.length > 0 && !canOverride);
 
   const submit = async () => {
     setBusy(true);
     try {
       const updated = await bundleApi.handover({
-        bundleIds: [...picked],
+        bundleIds: going.map((b) => b.id),
+        itemIds: [...picked],
         deliveredTo: to.trim() || undefined,
         note: note.trim() || undefined,
         photoUrl: photo || undefined,
         payments: paying > 0 ? [{ method, amount: paying, referenceNumber: ref.trim() || undefined }] : [],
-        allowBalanceDue: left > 0 && allowDue,
+        allowBalanceDue: mustExplain && allowDue,
       });
       toast.success(`${updated.map((b) => b.code).join(", ")} ${install ? "installed" : "handed over"}${paying > 0 ? ` · ${inr(paying)} collected` : ""}.`);
       onDone(updated);
@@ -105,29 +120,29 @@ export default function HandoverDialog({ bundles, focusId, onClose, onDone }: {
         <DialogHeader><DialogTitle>{verb}{first?.invoiceNumber ? ` · Bill ${first.invoiceNumber}` : ""}</DialogTitle></DialogHeader>
 
         <div className="space-y-4 text-sm">
-          {/* orders */}
+          {/* products */}
           <div>
-            <div className="text-xs uppercase tracking-wide text-slate-400 mb-1.5">{install ? "Orders installed" : "Orders going out"}</div>
-            <ul className="rounded-lg border divide-y">
-              {open.map((b) => {
-                const ready = b.status === "COMPLETED";
-                const disabled = !ready && !canOverride;
-                return (
-                  <li key={b.id}>
-                    <label className={`flex items-center gap-3 px-3 py-2 ${disabled ? "opacity-60" : "cursor-pointer"}`}>
-                      <BaseInput type="checkbox" className="w-4 h-4" checked={picked.has(b.id)} disabled={disabled}
-                        onChange={() => toggle(b.id)} />
-                      <span className="font-mono font-bold text-slate-800">{b.code}</span>
-                      <span className="text-slate-500">{b.itemCount} item{b.itemCount === 1 ? "" : "s"}</span>
-                      <span className={`ml-auto rounded-full border px-2 py-0.5 text-[11px] font-medium ${BUNDLE_STATUS_STYLES[b.status] ?? ""}`}>{statusLabel(b)}</span>
-                    </label>
-                  </li>
-                );
-              })}
-            </ul>
+            <div className="text-xs uppercase tracking-wide text-slate-400 mb-1.5">{install ? "Products installed" : "Products going out"}</div>
+            <div className="space-y-2">
+              {open.map((b) => (
+                <div key={b.id} className="rounded-lg border px-3 py-1">
+                  <div className="flex items-center gap-2 py-1">
+                    <span className="font-mono font-bold text-slate-800">{b.code}</span>
+                    <span className="text-xs text-slate-500">{itemsText(b)}</span>
+                    <span className={`ml-auto rounded-full border px-2 py-0.5 text-[11px] font-medium ${BUNDLE_STATUS_STYLES[b.status] ?? ""}`}>{statusLabel(b)}</span>
+                  </div>
+                  <ProductPicker picked={picked} onChange={setPicked} allowUnready={canOverride}
+                    text={{ selectAll: "Select all", ready: "Ready", notReady: "Not ready", delivered: install ? "Installed" : "Delivered" }}
+                    items={(b.items ?? []).map((i) => ({
+                      id: i.id, label: i.description, sub: `× ${Number(i.quantity)} ${i.unit ?? ""}`.trim(),
+                      ready: !!i.ready, delivered: !!i.deliveredAt,
+                    }))} />
+                </div>
+              ))}
+            </div>
             {notReady.length > 0 && (
               <p className="mt-1 text-xs text-amber-700">
-                {notReady.map((b) => b.code).join(", ")} {notReady.length === 1 ? "is" : "are"} not completed yet
+                {notReady.length} product{notReady.length === 1 ? " is" : "s are"} not ready
                 {canOverride ? " — handing over early as manager." : "."}
               </p>
             )}
@@ -167,13 +182,15 @@ export default function HandoverDialog({ bundles, focusId, onClose, onDone }: {
                 {left > 0 && !overpay && (
                   <div className="mt-3 border-t border-amber-200 pt-2">
                     <p className="text-xs font-medium text-amber-900">{inr(left)} will still be due after this.</p>
-                    {canOverride ? (
+                    {!mustExplain ? (
+                      <p className="text-xs text-amber-800">That is fine for now — it must be paid with the last products.</p>
+                    ) : canOverride ? (
                       <label className="mt-1 flex items-center gap-2 text-xs text-amber-900">
                         <BaseInput type="checkbox" className="w-4 h-4" checked={allowDue} onChange={(e) => setAllowDue(e.target.checked)} />
                         {verb} with balance due (reason required)
                       </label>
                     ) : (
-                      <p className="text-xs text-amber-800">Collect the full balance to {install ? "finish" : "hand over"}, or ask a manager.</p>
+                      <p className="text-xs text-amber-800">These are the last products — collect the full balance, or ask a manager.</p>
                     )}
                   </div>
                 )}
@@ -191,7 +208,7 @@ export default function HandoverDialog({ bundles, focusId, onClose, onDone }: {
             <Input value={to} onChange={(e) => setTo(e.target.value)} className="mt-1" placeholder="Name (optional)" /></label>
           <div className="flex gap-2">
             <Input value={note} onChange={(e) => setNote(e.target.value)}
-              placeholder={left > 0 && allowDue ? "Reason for leaving a balance due" : "Note (optional)"} className="flex-1" />
+              placeholder={mustExplain && allowDue ? "Reason for leaving a balance due" : "Note (optional)"} className="flex-1" />
             <Button type="button" variant="outline" onClick={() => setShowPhoto((v) => !v)}><Camera className="w-4 h-4 mr-1" />{photo ? "Photo added" : "Photo"}</Button>
           </div>
           {showPhoto && (
@@ -202,7 +219,7 @@ export default function HandoverDialog({ bundles, focusId, onClose, onDone }: {
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>Cancel</Button>
           <Button disabled={busy || blocked} onClick={submit}>
-            {busy ? "Saving…" : paying > 0 ? `Collect ${inr(paying)} & ${verb.toLowerCase()}` : `${verb} (${picked.size})`}
+            {busy ? "Saving…" : paying > 0 ? `Collect ${inr(paying)} & ${verb.toLowerCase()}` : `${verb} (${picked.size} product${picked.size === 1 ? "" : "s"})`}
           </Button>
         </DialogFooter>
       </DialogContent>

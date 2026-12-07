@@ -15,6 +15,7 @@ export const BUNDLE_STATUS_LABELS: Record<string, string> = {
   DELIVERED: 'Delivered',
   CANCELLED: 'Cancelled',
   REMARK: 'Remark',
+  PART_DELIVERED: 'Part delivery',
   RECEIVED: 'Received',
   CUTTING: 'Cutting',
   STITCHING: 'Stitching',
@@ -71,6 +72,9 @@ export interface BundleItem {
   notes?: string | null;
   photoUrls?: string | null;
   done: boolean;
+  /** Made and still in the shop. */
+  ready?: boolean;
+  deliveredAt?: string | null;
 }
 
 export interface BundleEvent {
@@ -124,6 +128,12 @@ export interface Bundle {
   customerPhone?: string | null;
   itemCount: number;
   totalQuantity: number;
+  /** Products already with the customer (part delivery). */
+  deliveredCount?: number;
+  /** Undelivered products that can go out now. */
+  readyCount?: number;
+  /** Detail view: undelivered products in the bill's other orders. */
+  otherPendingOnBill?: number;
   items?: BundleItem[];
   events?: BundleEvent[];
   siblings?: BundleSibling[];
@@ -163,8 +173,16 @@ export interface CreateBundlesInput {
   bundles: { items: BundleItemSpecInput[] }[];
 }
 
+/** "5 items", or "2 of 5 delivered" while an order is part delivered. */
+export const itemsText = (b: { itemCount: number; deliveredCount?: number; status: string }) =>
+  b.deliveredCount && b.status !== 'DELIVERED'
+    ? `${b.deliveredCount} of ${b.itemCount} delivered`
+    : `${b.itemCount} item${b.itemCount === 1 ? '' : 's'}`;
+
 export interface HandoverInput {
   bundleIds: number[];
+  /** The products going out; omit for everything left in the orders. */
+  itemIds?: number[];
   deliveredTo?: string;
   note?: string;
   photoUrl?: string;
@@ -189,7 +207,7 @@ export const bundleApi = {
   /** Orders waiting to go to the customer: Completed + in Process (Goods Delivery). */
   deliveries: () => api.get<Bundle[]>('/bundles/deliveries').then((r) => r.data),
   deliver: (id: number, body: {
-    deliveredTo?: string; note?: string; photoUrl?: string;
+    itemIds?: number[]; deliveredTo?: string; note?: string; photoUrl?: string;
     payments?: { method: string; amount: number; referenceNumber?: string }[];
   }) => api.post<Bundle>(`/bundles/${id}/deliver`, body).then((r) => r.data),
   byCode: (code: string) => api.get<Bundle>(`/bundles/code/${encodeURIComponent(code.trim())}`).then((r) => r.data),
