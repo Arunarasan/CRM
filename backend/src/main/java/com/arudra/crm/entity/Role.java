@@ -7,6 +7,7 @@ import lombok.Setter;
 @Getter
 @Setter
 @Entity
+@EntityListeners(com.arudra.crm.security.UserDetailsCacheListener.class)
 @Table(name = "roles")
 public class Role extends BaseEntity {
 

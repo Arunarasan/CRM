@@ -52,7 +52,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         if (username != null && SecurityContextHolder.getContext().getAuthentication() == null) {
             UserDetails userDetails = null;
             try {
-                userDetails = customUserDetailsService.loadUserByUsername(username);
+                userDetails = UserDetailsCache.get(username, customUserDetailsService::loadUserByUsername);
             } catch (UsernameNotFoundException e) {
                 // Account deleted since the token was issued — treat the request as anonymous.
             }
