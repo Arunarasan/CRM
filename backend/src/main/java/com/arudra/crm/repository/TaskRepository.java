@@ -27,6 +27,9 @@ public interface TaskRepository extends JpaRepository<Task, Long> {
 
     java.util.List<com.arudra.crm.entity.Task> findByProjectId(Long projectId);
 
+    /** Tasks of many projects in one query (avoids a query per project in list screens). */
+    java.util.List<com.arudra.crm.entity.Task> findByProjectIdIn(java.util.Collection<Long> projectIds);
+
     /**
      * Batch task tallies for the Projects portfolio list, so the "Tasks done/total" column is
      * populated in one query instead of one-per-row. Returns rows of [projectId, total, done].
