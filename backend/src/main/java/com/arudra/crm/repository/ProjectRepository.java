@@ -12,6 +12,10 @@ import org.springframework.stereotype.Repository;
 public interface ProjectRepository extends JpaRepository<Project, Long> {
     long countByStatus(String status);
 
+    /** Ids of projects this user manages (PM or Assistant Manager) — avoids loading every project. */
+    @Query("SELECT p.id FROM Project p WHERE p.projectManager.id = :userId OR p.assistantManager.id = :userId")
+    java.util.List<Long> findIdsByManager(@Param("userId") Long userId);
+
     java.util.List<Project> findByTaskAssignmentMode(String taskAssignmentMode);
     
     @Query("SELECT p FROM Project p WHERE " +

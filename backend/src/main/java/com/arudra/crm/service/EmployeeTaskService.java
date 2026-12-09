@@ -317,14 +317,21 @@ public class EmployeeTaskService {
                 .collect(Collectors.toSet());
 
         List<Map<String, Object>> cards = new ArrayList<>();
-        for (Project p : projectRepository.findAll()) {
-            if (mineProjectIds.contains(p.getId())) continue;
-            if ("COMPLETED".equals(p.getStatus()) || "CANCELLED".equals(p.getStatus())) continue;
-            long open = taskRepository.findByProjectId(p.getId()).stream()
+        java.util.function.Supplier<Set<Long>> teamIds = memo(() -> projectIdsOnTeam(employee));
+        List<Project> candidates = projectRepository.findAll().stream()
+                .filter(p -> !mineProjectIds.contains(p.getId()))
+                .filter(p -> !"COMPLETED".equals(p.getStatus()) && !"CANCELLED".equals(p.getStatus()))
+                .toList();
+        // One query for every candidate project's tasks (was one query per project).
+        Map<Long, List<Task>> tasksByProject = candidates.isEmpty() ? Map.of()
+                : taskRepository.findByProjectIdIn(candidates.stream().map(Project::getId).toList()).stream()
+                        .collect(Collectors.groupingBy(t -> t.getProject().getId()));
+        for (Project p : candidates) {
+            long open = tasksByProject.getOrDefault(p.getId(), List.of()).stream()
                     .filter(t -> !"COMPLETED".equals(t.getStatus()) && !"CANCELLED".equals(t.getStatus()))
                     .filter(t -> !"LOCKED".equals(t.getStatus()))
                     .filter(this::isUnassigned)
-                    .filter(t -> canTake(employee, t))
+                    .filter(t -> canTake(employee, t, teamIds))
                     .count();
             if (open == 0) continue; // nothing to pick up — don't clutter the list
             Map<String, Object> card = new HashMap<>();
@@ -343,11 +350,12 @@ public class EmployeeTaskService {
 
     /** The pickable (unassigned, not closed) tasks in a project — what an employee may take on. */
     public List<Map<String, Object>> getProjectOpenTasks(Long projectId, User employee) {
+        java.util.function.Supplier<Set<Long>> teamIds = memo(() -> projectIdsOnTeam(employee));
         return taskRepository.findByProjectId(projectId).stream()
                 .filter(t -> !"COMPLETED".equals(t.getStatus()) && !"CANCELLED".equals(t.getStatus()))
                 .filter(t -> !"LOCKED".equals(t.getStatus()))
                 .filter(this::isUnassigned)
-                .filter(t -> canTake(employee, t))
+                .filter(t -> canTake(employee, t, teamIds))
                 .sorted(Comparator.comparing(Task::getDueDate, Comparator.nullsLast(Comparator.naturalOrder())))
                 .map(t -> toCard(t, employee.getId()))
                 .collect(Collectors.toList());
@@ -851,19 +859,29 @@ public class EmployeeTaskService {
             if ("CANCELLED".equals(a.getStatus()) || "REJECTED".equals(a.getStatus())) continue;
             ids.add(a.getTask().getProject().getId());
         }
-        for (Project p : projectRepository.findAll()) {
-            if ((p.getProjectManager() != null && employee.getId().equals(p.getProjectManager().getId()))
-                    || (p.getAssistantManager() != null && employee.getId().equals(p.getAssistantManager().getId()))) {
-                ids.add(p.getId());
-            }
-        }
+        ids.addAll(projectRepository.findIdsByManager(employee.getId()));
         return ids;
     }
 
     /** May this employee take the task? Eligible by role/skill, or on the task's project team. */
     private boolean canTake(User employee, Task t) {
+        return canTake(employee, t, () -> projectIdsOnTeam(employee));
+    }
+
+    /** Same check, but the team lookup is supplied (and should be memoised) so a loop over many tasks runs it once. */
+    private boolean canTake(User employee, Task t, java.util.function.Supplier<Set<Long>> teamIds) {
         return taskEligibilityService.isEligible(employee, t)
-                || (t.getProject() != null && projectIdsOnTeam(employee).contains(t.getProject().getId()));
+                || (t.getProject() != null && teamIds.get().contains(t.getProject().getId()));
+    }
+
+    private static <T> java.util.function.Supplier<T> memo(java.util.function.Supplier<T> s) {
+        Object[] box = new Object[1];
+        boolean[] done = new boolean[1];
+        return () -> {
+            if (!done[0]) { box[0] = s.get(); done[0] = true; }
+            @SuppressWarnings("unchecked") T v = (T) box[0];
+            return v;
+        };
     }
 
     /** Project, order or installation work (not a lead / call task) — what the Projects & Orders tabs show. */

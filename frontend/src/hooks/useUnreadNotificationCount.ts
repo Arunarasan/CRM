@@ -17,7 +17,7 @@ export function useUnreadNotificationCount(pollMs = 30000) {
         .catch(() => {});
     };
     fetchCount();
-    const interval = setInterval(fetchCount, pollMs);
+    const interval = setInterval(() => { if (!document.hidden) fetchCount(); }, pollMs);
     return () => { cancelled = true; clearInterval(interval); };
   }, [pollMs]);
 

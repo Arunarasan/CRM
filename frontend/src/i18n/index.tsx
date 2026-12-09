@@ -31,10 +31,16 @@ export const LANGUAGES: { code: Lang; label: string; english: string }[] = [
 // Locale dictionaries are looked up dynamically by dot-path (see `lookup`), so we keep them
 // as `unknown` here. This tolerates each locale being authored independently — with or without
 // `as const`, complete or partial — while English (typed) remains the fallback source of truth.
-const DICTS: Record<Lang, unknown> = {
-  en: mergeDeep(en, portalExtra.en), hi: mergeDeep(hi, portalExtra.hi),
-  ta: mergeDeep(ta, portalExtra.ta), te: mergeDeep(te, portalExtra.te),
+const BUILDERS: Record<Lang, () => unknown> = {
+  en: () => mergeDeep(en, portalExtra.en), hi: () => mergeDeep(hi, portalExtra.hi),
+  ta: () => mergeDeep(ta, portalExtra.ta), te: () => mergeDeep(te, portalExtra.te),
 };
+// Merged lazily on first use: start-up used to deep-merge all four ~400 KB dictionaries before the
+// first paint, even though a session only ever reads English plus (at most) one other language.
+const built: Partial<Record<Lang, unknown>> = {};
+const DICTS = new Proxy({} as Record<Lang, unknown>, {
+  get: (_t, lang: string) => (built[lang as Lang] ??= BUILDERS[lang as Lang]()),
+});
 
 function normalize(code: string | null | undefined): Lang {
   return code === 'hi' || code === 'ta' || code === 'te' ? code : 'en';

@@ -71,7 +71,7 @@ export default function DashboardLayout() {
 
   useEffect(() => {
     fetchUnreadCount();
-    const interval = setInterval(fetchUnreadCount, 30000); // Check every 30s
+    const interval = setInterval(() => { if (!document.hidden) fetchUnreadCount(); }, 30000); // every 30s, only while the tab is visible
     return () => clearInterval(interval);
   }, [location.pathname]); // Also refresh when navigating
 

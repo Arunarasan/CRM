@@ -9,7 +9,7 @@ export function usePendingAttendanceCount(enabled: boolean) {
     let alive = true;
     const tick = () => attendanceApi.pendingCount().then((n) => { if (alive) setCount(n); }).catch(() => {});
     tick();
-    const t = window.setInterval(tick, 60000);
+    const t = window.setInterval(() => { if (!document.hidden) tick(); }, 60000);
     return () => { alive = false; window.clearInterval(t); };
   }, [enabled]);
   return count;
