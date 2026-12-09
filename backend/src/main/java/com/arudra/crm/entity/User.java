@@ -15,6 +15,7 @@ import java.util.Set;
 @Getter
 @Setter
 @Entity
+@EntityListeners(com.arudra.crm.security.UserDetailsCacheListener.class)
 @Table(name = "users", indexes = {
     @Index(name = "idx_user_email", columnList = "email")
 })
