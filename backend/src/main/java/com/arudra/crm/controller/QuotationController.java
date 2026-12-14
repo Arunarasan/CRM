@@ -176,7 +176,7 @@ public class QuotationController {
     }
 
     @PostMapping("/{id}/convert-to-project")
-    @PreAuthorize(WRITE)
+    @PreAuthorize("hasAuthority('ROLE_ADMIN') or @leadAccessService.can('CONVERT')")
     public ResponseEntity<List<Project>> convertToProject(@PathVariable Long id,
             @RequestParam(required = false) String splitBy,
             @RequestBody(required = false) Map<String, Object> body) {

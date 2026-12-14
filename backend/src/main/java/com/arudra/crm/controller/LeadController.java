@@ -21,9 +21,9 @@ public class LeadController {
 
     private static final String READ = "hasAuthority('ROLE_ADMIN') or hasAuthority('LEAD_READ')";
     private static final String WRITE = "hasAuthority('ROLE_ADMIN') or hasAuthority('LEAD_WRITE')";
-    private static final String DELETE = "hasAuthority('ROLE_ADMIN') or hasAuthority('LEAD_DELETE')";
-    private static final String ASSIGN = "hasAuthority('ROLE_ADMIN') or hasAuthority('LEAD_ASSIGN')";
-    private static final String CONVERT = "hasAuthority('ROLE_ADMIN') or hasAuthority('LEAD_CONVERT')";
+    private static final String DELETE = "hasAuthority('ROLE_ADMIN') or hasAuthority('LEAD_DELETE') or @leadAccessService.can('DELETE')";
+    private static final String ASSIGN = "hasAuthority('ROLE_ADMIN') or hasAuthority('LEAD_ASSIGN') or @leadAccessService.can('TEAM')";
+    private static final String CONVERT = "hasAuthority('ROLE_ADMIN') or hasAuthority('LEAD_CONVERT') or @leadAccessService.can('CONVERT')";
 
     @Autowired
     private LeadService leadService;
@@ -82,6 +82,7 @@ public class LeadController {
             @RequestParam(required = false) String service,
             @RequestParam(required = false) Boolean hideLost,
             @RequestParam(required = false) String journeyStage,
+            @RequestParam(required = false) Boolean noGpsPin,
             @RequestParam(required = false) String sortBy,
             @RequestParam(required = false, defaultValue = "desc") String sortDir,
             @RequestParam(defaultValue = "0") int page,
@@ -89,7 +90,7 @@ public class LeadController {
         return ResponseEntity.ok(leadService.getLeads(search, status, stage, source, leadType,
                 priority, temperature, city, assignedEmployeeId, isConverted,
                 budgetMin, budgetMax, dateFrom, dateTo, followUpDue,
-                enquiryType, category, categoryIn, categoryNotIn, product, service, hideLost, journeyStage, sortBy, sortDir, page, size));
+                enquiryType, category, categoryIn, categoryNotIn, product, service, hideLost, journeyStage, noGpsPin, sortBy, sortDir, page, size));
     }
 
     /** [{category, count}] for live leads (optionally one stage card); category is null for leads without one. */
@@ -181,14 +182,14 @@ public class LeadController {
 
     /** Add a lead manager (several allowed) — body {userId}. Done from the task assign screens. */
     @PutMapping("/{id}/lead-manager")
-    @PreAuthorize("hasAuthority('ROLE_ADMIN') or hasAuthority('TASK_ASSIGN') or hasAuthority('ASSIGNMENT_WRITE')")
+    @PreAuthorize("hasAuthority('ROLE_ADMIN') or hasAuthority('TASK_ASSIGN') or hasAuthority('ASSIGNMENT_WRITE') or @leadAccessService.can('TEAM')")
     public ResponseEntity<Map<String, Object>> addLeadManager(@PathVariable Long id, @RequestBody Map<String, Long> body) {
         leadService.assignLeadManager(id, body.get("userId"), true, currentUserService.getCurrentUser());
         return ResponseEntity.ok(leadService.getLeadManagerInfo(id));
     }
 
     @DeleteMapping("/{id}/lead-manager/{userId}")
-    @PreAuthorize("hasAuthority('ROLE_ADMIN')")
+    @PreAuthorize("hasAuthority('ROLE_ADMIN') or @leadAccessService.can('TEAM')")
     public ResponseEntity<Map<String, Object>> removeLeadManager(@PathVariable Long id, @PathVariable Long userId) {
         leadService.assignLeadManager(id, userId, false, currentUserService.getCurrentUser());
         return ResponseEntity.ok(leadService.getLeadManagerInfo(id));
@@ -271,6 +272,22 @@ public class LeadController {
         return ResponseEntity.ok(leadService.getAssignments(id));
     }
 
+    /** Who set the map location and when. */
+    @GetMapping("/{id}/location")
+    @PreAuthorize(READ)
+    public ResponseEntity<java.util.Map<String, Object>> location(@PathVariable Long id) {
+        return ResponseEntity.ok(leadService.locationStamp(id));
+    }
+
+    /** Save the phone's GPS position as the lead's map pin: {latitude, longitude}. */
+    @PutMapping("/{id}/location")
+    @PreAuthorize(WRITE)
+    public ResponseEntity<java.util.Map<String, Object>> setLocation(@PathVariable Long id,
+            @RequestBody java.util.Map<String, Double> body) {
+        leadService.setMapPin(id, body.get("latitude"), body.get("longitude"), currentUserService.getCurrentUser());
+        return ResponseEntity.ok(leadService.locationStamp(id));
+    }
+
     @PutMapping("/{id}/referral")
     @PreAuthorize(WRITE)
     public ResponseEntity<Lead> updateReferral(@PathVariable Long id,
@@ -348,6 +365,26 @@ public class LeadController {
     @PreAuthorize(READ)
     public ResponseEntity<List<LeadDocument>> getDocuments(@PathVariable Long id) {
         return ResponseEntity.ok(leadService.getDocuments(id));
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.arudra.crm.service.LeadFieldPhotoService leadFieldPhotoService;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.arudra.crm.service.LeadAccessService leadAccessService;
+
+    /** Which lead actions the signed-in user may take on this lead. */
+    @GetMapping("/{id}/my-access")
+    @PreAuthorize(READ)
+    public ResponseEntity<java.util.Map<String, Boolean>> myAccess(@PathVariable Long id) {
+        return ResponseEntity.ok(leadAccessService.accessTo(id));
+    }
+
+    /** Site-visit, task-form and task photos the field team captured for this lead. */
+    @GetMapping("/{id}/field-photos")
+    @PreAuthorize(READ)
+    public ResponseEntity<List<java.util.Map<String, Object>>> getFieldPhotos(@PathVariable Long id) {
+        return ResponseEntity.ok(leadFieldPhotoService.list(id));
     }
 
     @PostMapping("/{id}/documents")

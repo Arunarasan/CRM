@@ -24,6 +24,7 @@ import {
   QUOTATION_STATUS_LABELS, QUOTATION_STATUS_STYLES, buildCategoryBlocks, lineDiscountAmount, quoteCharges,
   type Quotation, type QuotationItem,
 } from "@/types/quotation";
+import { useLeadAccess } from "@/pages/leads/useLeadAccess";
 
 /**
  * Quotation page, built around the customer conversation:
@@ -100,6 +101,7 @@ export function QuotationWorkbench({
   const [terms, setTerms] = useState("");
 
   const canWrite = hasAuthority("QUOTATION_WRITE") || isAdmin;
+  const canConvert = useLeadAccess(quotation?.lead?.id).convert;
   const canApprove = hasAuthority("QUOTATION_APPROVE") || isAdmin;
   const isManager = isAdmin;
 
@@ -270,7 +272,7 @@ export function QuotationWorkbench({
               </Button>
             </>
           )}
-          {approved && !editingScope && canWrite && (
+          {approved && !editingScope && canConvert && (
             <Button disabled={busy} onClick={() => setConvertCfg({ advanceAmount: "", advanceMethod: "Cash" })}>
               <FileOutput className="mr-2 h-4 w-4" /> Create Project
             </Button>
@@ -286,7 +288,7 @@ export function QuotationWorkbench({
               {approved && !editingScope && canApprove && (
                 <DropdownMenuItem onClick={() => setEditingScope(true)}><Pencil className="h-4 w-4 mr-2" /> Customer changed the scope</DropdownMenuItem>
               )}
-              {approved && !editingScope && canWrite && (
+              {approved && !editingScope && canConvert && (
                 <DropdownMenuItem onClick={() => setConvertCfg({ split: "FLOOR", advanceAmount: "", advanceMethod: "Cash" })}>
                   <Building className="h-4 w-4 mr-2" /> Create projects split by floor
                 </DropdownMenuItem>

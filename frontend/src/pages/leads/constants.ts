@@ -243,6 +243,7 @@ export interface Lead {
   state?: string;
   pincode?: string;
   googleMapLocation?: string;
+  locationSetAt?: string;
   propertyType?: string;
   propertyName?: string;
   siteAddress?: string;
@@ -436,11 +437,12 @@ export interface LeadFilters {
   product: string;     // one entry of requirementProduct
   service: string;     // one entry of requirementService
   journeyStage: string; // REQUIREMENT | COLLECTED | QUOTE | LATER | PROJECT | COMPLETED | LOST, or comma-joined — the stage cards
+  noGpsPin: string;    // "true" = only leads without a GPS pin
   categoryGroup: string; // CategoryGroupKey from leads/enquiry — expanded to categoryIn/NotIn for the API
 }
 
 export const EMPTY_FILTERS: LeadFilters = {
   status: "", stage: "", source: "", leadType: "", priority: "", temperature: "",
   assignedEmployeeId: "", isConverted: "", budgetMin: "", budgetMax: "", dateFrom: "", dateTo: "",
-  followUpDue: "", enquiryType: "", category: "", product: "", service: "", categoryGroup: "", journeyStage: "",
+  followUpDue: "", enquiryType: "", category: "", product: "", service: "", categoryGroup: "", journeyStage: "", noGpsPin: "",
 };

@@ -35,7 +35,8 @@ public class DailyReportController {
     }
 
     @GetMapping("/daily-reports")
-    @PreAuthorize(HR_READ)
+    // Anyone who can open a lead may read the field reports filed against it.
+    @PreAuthorize(HR_READ + " or (#leadId != null and hasAuthority('LEAD_READ'))")
     public ResponseEntity<List<DailyReport>> list(
             @RequestParam(required = false) Long employeeId,
             @RequestParam(required = false) Long projectId,

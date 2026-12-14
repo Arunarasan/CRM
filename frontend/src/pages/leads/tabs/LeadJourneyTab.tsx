@@ -11,6 +11,7 @@ import { leadApi } from "../leadApi";
 import LeadManagerCheck from "@/components/tasks/LeadManagerCheck";
 import { PRIORITY_STYLES, formatDateTime } from "../constants";
 import { ListSkeleton } from "./shared";
+import { useAuth } from "@/hooks/useAuth";
 
 // ---------------------------------------------------------------------------
 // Lead Journey — the lead's auto-generated workflow tasks (Collect Requirement →
@@ -41,6 +42,7 @@ const STATUS_STYLE: Record<string, string> = {
 };
 
 export default function LeadJourneyTab({ leadId }: { leadId: string }) {
+  const { isAdmin } = useAuth();
   const [rows, setRows] = useState<WorkflowRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [manualFor, setManualFor] = useState<number | null>(null);
@@ -119,7 +121,7 @@ export default function LeadJourneyTab({ leadId }: { leadId: string }) {
         {rows.map((t, i) => {
           const status = (t.status || "").toUpperCase();
           const done = status === "COMPLETED";
-          const canAssign = !t.locked && !done;
+          const canAssign = isAdmin && !t.locked && !done;
           const busy = busyTask === t.id;
           return (
             <div key={t.id} className={`border rounded-lg p-3 ${t.locked ? "opacity-60 bg-muted/20" : "bg-muted/30"}`}>
@@ -146,7 +148,7 @@ export default function LeadJourneyTab({ leadId }: { leadId: string }) {
                     {t.assignees.map((a) => (
                       <span key={`${a.resourceType}-${a.resourceId}`} className="inline-flex items-center gap-1 rounded-full bg-background border px-2 py-0.5 text-[11px] font-medium text-slate-600">
                         {a.name}{a.code ? <span className="text-slate-400">· {a.code}</span> : null}
-                        <button onClick={() => unassign(t.id, a)} className="text-slate-400 hover:text-red-600" title="Remove"><X className="h-3 w-3" /></button>
+                        {isAdmin && <button onClick={() => unassign(t.id, a)} className="text-slate-400 hover:text-red-600" title="Remove"><X className="h-3 w-3" /></button>}
                       </span>
                     ))}
                   </div>

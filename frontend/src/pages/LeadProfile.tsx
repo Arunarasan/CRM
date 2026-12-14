@@ -5,8 +5,7 @@ import {
   ArrowLeft, CheckCircle2, MoreVertical, XCircle, Check, CalendarClock, CalendarPlus,
   LayoutGrid, ListChecks, Activity as ActivityIcon, FileText, Route, Clock, RotateCcw, Star,
   ChevronDown, ChevronRight, ChevronUp, Undo2, FolderKanban, UserPlus, Phone, MessageCircle, Mail, MapPin, Navigation,
-  NotebookPen, Trash2, Pencil, Crown, Tag, PhoneCall, XOctagon, UserCheck, Users, Package, ClipboardList, ClipboardCheck, Calculator, Rocket,
-} from "lucide-react";
+  NotebookPen, Trash2, Pencil, Crown, Tag, PhoneCall, XOctagon, UserCheck, Users, Package, ClipboardList, ClipboardCheck, Calculator, Rocket, LocateFixed } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import DeleteWithRemarkDialog from "@/components/DeleteWithRemarkDialog";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -26,6 +25,7 @@ import {
 import { SelectField, TextAreaField, selectClass } from "./leads/fields";
 import { useGoBack } from "@/hooks/useGoBack";
 import { useAuth } from "@/hooks/useAuth";
+import { useLeadAccess } from "./leads/useLeadAccess";
 import LeadFormDialog from "./leads/LeadFormDialog";
 import LaterFollowUpDialog from "./leads/LaterFollowUpDialog";
 import { apiError } from "@/lib/apiError";
@@ -43,6 +43,9 @@ import LeadTasksHub from "./leads/tabs/LeadTasksHub";
 import ActivityTab from "./leads/tabs/ActivityTab";
 import DocumentsTab from "./leads/tabs/DocumentsTab";
 import TimelineTab from "./leads/tabs/TimelineTab";
+import { getBestPosition, locationErrorMessage } from "@/lib/geo";
+import { leadLocation } from "@/lib/leadLocation";
+import { LocationMark } from "@/components/LocationMark";
 
 // The consolidated tab set, in working order: read the lead → do the sales work → everything else.
 // Old deep-links (?tab=measurements, ?tab=followups, …) still resolve to their new home.
@@ -104,6 +107,9 @@ export default function LeadProfile() {
   // Employees assigned to this lead's workflow tasks (Requirement → Site Visit → Quote …), de-duplicated.
   const [team, setTeam] = useState<{ id: string; name: string; role: string }[]>([]);
   const { isAdmin } = useAuth();
+  const [stamp, setStamp] = useState<{ setBy?: string; setAt?: string } | null>(null);
+  const [pinning, setPinning] = useState(false);
+  const access = useLeadAccess(id);
   // Phones: once the content is scrolled, the pinned header folds to name + tabs so the page itself has
   // room (the full header is ~40% of a phone screen). Tablet / desktop keep the full header — the
   // fold only ever applies through max-sm: classes. The chevron opens it again by hand.
@@ -134,6 +140,11 @@ export default function LeadProfile() {
       .catch((err) => console.error("Failed to fetch lead", err))
       .finally(() => setLoading(false));
   }, [id]);
+
+  useEffect(() => {
+    if (id && lead?.locationSetAt) leadApi.location(id).then((r) => setStamp(r.data)).catch(() => setStamp(null));
+    else setStamp(null);
+  }, [id, lead?.locationSetAt]);
 
   const journey = useLeadJourney(id || "", lead);
 
@@ -186,6 +197,23 @@ export default function LeadProfile() {
   const place = lead.city || lead.district || lead.state;
   const mapQuery = [lead.siteAddress || lead.address, lead.city, lead.district, lead.state, lead.pincode]
     .map((p) => (p || "").trim()).filter(Boolean).join(", ");
+  const location = leadLocation(lead);
+  const setPin = async () => {
+    if (location.kind === "pin" && !window.confirm("Replace the saved GPS pin with where you are now?")) return;
+    setPinning(true);
+    try {
+      const fix = await getBestPosition();
+      if (!fix) { toast.error(await locationErrorMessage()); return; }
+      const res = await leadApi.setLocation(lead.id, { latitude: fix.lat, longitude: fix.lng });
+      setStamp(res.data);
+      toast.success(`Location saved (within ${Math.round(fix.accuracy)} m)`);
+      fetchLead();
+    } catch (e) {
+      toast.error(apiError(e, "Couldn't save the location."));
+    } finally {
+      setPinning(false);
+    }
+  };
   const enquiry = enquiryTypeOf(lead);
   const products = (lead.requirementProduct || "").split(",").map((s) => s.trim()).filter(Boolean);
   const shownProducts = products.slice(0, 4);
@@ -195,13 +223,13 @@ export default function LeadProfile() {
   const primary: PrimaryAction | null = (() => {
     if (isOpen && journey.currentStep) {
       switch (journey.currentStep.id) {
-        case "requirement": return { kind: "button", label: "Add requirement", icon: ClipboardList, onClick: () => setEditOpen(true) };
+        case "requirement": return !access.edit ? null : { kind: "button", label: "Add requirement", icon: ClipboardList, onClick: () => setEditOpen(true) };
         case "quote": return { kind: "button", label: journey.currentStep.actionLabel, icon: Calculator, onClick: () => goToStep("quote") };
         case "convert": return { kind: "button", label: "Create Project", icon: Rocket, onClick: () => goToStep("quote") };
       }
     }
     if (project?.id) return { kind: "link", label: "View Project", icon: FolderKanban, to: `/projects/${project.id}` };
-    if (canReopen) return { kind: "button", label: "Reopen Lead", icon: RotateCcw, onClick: () => setReopenOpen(true) };
+    if (canReopen && access.close) return { kind: "button", label: "Reopen Lead", icon: RotateCcw, onClick: () => setReopenOpen(true) };
     return null;
   })();
 
@@ -297,7 +325,7 @@ export default function LeadProfile() {
                   <span className="h-3 w-px bg-slate-200" aria-hidden />
                   <span className="inline-flex items-center" title={lead.rating ? `Rating ${lead.rating}/5` : "Rate this lead"}>
                     {[1, 2, 3, 4, 5].map((s) => (
-                      <button key={s} type="button" onClick={() => setRating(s)} disabled={!isOpen}
+                      <button key={s} type="button" onClick={() => setRating(s)} disabled={!isOpen || !access.edit}
                         aria-label={`Set rating ${s} of 5`}
                         className={isOpen ? "p-px hover:scale-110 transition-transform" : "p-px cursor-default"}>
                         <Star className={`h-3.5 w-3.5 ${s <= (lead.rating || 0) ? "fill-amber-400 text-amber-400" : "text-slate-300"}`} />
@@ -322,13 +350,13 @@ export default function LeadProfile() {
                   <Link to={`/customers/${lead.convertedToCustomer.id}`}>View Customer</Link>
                 </Button>
               )}
-              {isLost && (
+              {isLost && access.close && (
                 <Button variant="outline" onClick={() => setWinBackOpen(true)}
                   className="h-9 rounded-lg border-slate-200 bg-white px-3 font-semibold text-slate-700">
                   <CalendarClock className="w-4 h-4 mr-1.5" /> {lead.winBackDate ? "Change win-back" : "Plan win-back"}
                 </Button>
               )}
-              {isOpen && (
+              {isOpen && access.edit && (
                 <Button variant="outline" title="Edit lead" onClick={() => setEditOpen(true)}
                   className="h-9 shrink-0 rounded-lg border-slate-200 bg-white px-3 text-slate-800 font-semibold">
                   <Pencil className="w-4 h-4 @lg:mr-1.5" /> <span className="hidden @lg:inline">Edit</span>
@@ -343,20 +371,20 @@ export default function LeadProfile() {
                     </Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end">
-                    <DropdownMenuItem onSelect={() => setAssignOpen(true)}><Check className="h-4 w-4 mr-2" /> Assign team</DropdownMenuItem>
+                    {access.team && <DropdownMenuItem onSelect={() => setAssignOpen(true)}><Check className="h-4 w-4 mr-2" /> Assign team</DropdownMenuItem>}
                     <DropdownMenuItem onSelect={() => setActiveTab("activity")}><NotebookPen className="h-4 w-4 mr-2" /> Log call / follow-up</DropdownMenuItem>
-                    {!lead.isConverted && (
+                    {!lead.isConverted && access.edit && (
                       <DropdownMenuItem onSelect={() => setLaterOpen(true)}>
                         <CalendarClock className="h-4 w-4 mr-2" /> {isParked ? "Change follow-up date" : "Move to Later Follow-ups"}
                       </DropdownMenuItem>
                     )}
-                    {isParked && <DropdownMenuItem onSelect={backFromLater}><Undo2 className="h-4 w-4 mr-2" /> Move back</DropdownMenuItem>}
-                    <DropdownMenuItem onSelect={() => setActiveTab("tasks")}><CalendarPlus className="h-4 w-4 mr-2" /> Add task</DropdownMenuItem>
-                    <DropdownMenuItem onSelect={() => setConvertOpen(true)}><UserPlus className="h-4 w-4 mr-2" /> Convert to customer only</DropdownMenuItem>
+                    {isParked && access.edit && <DropdownMenuItem onSelect={backFromLater}><Undo2 className="h-4 w-4 mr-2" /> Move back</DropdownMenuItem>}
+                    {isAdmin && <DropdownMenuItem onSelect={() => setActiveTab("tasks")}><CalendarPlus className="h-4 w-4 mr-2" /> Add task</DropdownMenuItem>}
+                    {access.convert && <DropdownMenuItem onSelect={() => setConvertOpen(true)}><UserPlus className="h-4 w-4 mr-2" /> Convert to customer only</DropdownMenuItem>}
                     <DropdownMenuSeparator />
-                    <DropdownMenuItem onSelect={() => setLostOpen(true)} className="text-destructive"><XCircle className="h-4 w-4 mr-2" /> Mark as lost</DropdownMenuItem>
-                    {lead.isConverted && <DropdownMenuItem onSelect={() => setUndoOpen(true)}><RotateCcw className="h-4 w-4 mr-2" /> Undo conversion</DropdownMenuItem>}
-                    <DropdownMenuItem onSelect={() => setDeleteOpen(true)} className="text-destructive"><Trash2 className="h-4 w-4 mr-2" /> Delete lead</DropdownMenuItem>
+                    {access.close && <DropdownMenuItem onSelect={() => setLostOpen(true)} className="text-destructive"><XCircle className="h-4 w-4 mr-2" /> Mark as lost</DropdownMenuItem>}
+                    {isAdmin && lead.isConverted && <DropdownMenuItem onSelect={() => setUndoOpen(true)}><RotateCcw className="h-4 w-4 mr-2" /> Undo conversion</DropdownMenuItem>}
+                    {access.delete && <DropdownMenuItem onSelect={() => setDeleteOpen(true)} className="text-destructive"><Trash2 className="h-4 w-4 mr-2" /> Delete lead</DropdownMenuItem>}
                   </DropdownMenuContent>
                 </DropdownMenu>
               )}
@@ -418,12 +446,24 @@ export default function LeadProfile() {
                 <MapPin className="h-3.5 w-3.5 text-emerald-700" /> <span className="text-slate-800">{place}</span>
               </span>
             )}
-            {mapQuery && (
-              <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(mapQuery)}`}
-                target="_blank" rel="noreferrer" title={`Open in Google Maps: ${mapQuery}`}
+            {location.href && (
+              <a href={location.href!}
+                target="_blank" rel="noreferrer" title={mapQuery ? `Open in Google Maps: ${mapQuery}` : "Open in Google Maps"}
                 className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-emerald-800 px-2.5 py-1 text-[13px] font-semibold text-white whitespace-nowrap hover:bg-emerald-900">
                 <Navigation className="h-3.5 w-3.5" /> Navigate
               </a>
+            )}
+          </div>
+
+          {/* How navigation is set — its own line so it is seen without scrolling the chips. */}
+          <div className={`mt-1.5 flex flex-wrap items-center gap-1.5 ${fold ? "max-sm:hidden" : ""}`}>
+            <LocationMark lead={lead} detail={location.kind === "pin" || location.kind === "link"
+              ? [stamp?.setBy, stamp?.setAt && new Date(stamp.setAt).toLocaleDateString("en-IN", { day: "numeric", month: "short" })].filter(Boolean).join(" · ") : ""} />
+            {access.edit && (
+              <button type="button" onClick={setPin} disabled={pinning} className={`${CHIP_SM} hover:border-emerald-300`}>
+                <LocateFixed className={`h-3.5 w-3.5 text-emerald-700 ${pinning ? "animate-pulse" : ""}`} />
+                {pinning ? "Getting location…" : location.kind === "pin" ? "Update GPS pin" : "Set GPS pin"}
+              </button>
             )}
           </div>
 
@@ -478,7 +518,7 @@ export default function LeadProfile() {
       {/* Scrolling content */}
       <div className="flex-1 overflow-y-auto scroll-smooth" onScroll={onContentScroll}>
         <div className="px-4 sm:px-6 lg:px-8 pt-3 pb-6">
-          {isLost && <div className="mb-3"><LostBanner lead={lead} onPlan={() => setWinBackOpen(true)} /></div>}
+          {isLost && <div className="mb-3"><LostBanner lead={lead} onPlan={access.close ? () => setWinBackOpen(true) : undefined} /></div>}
           {isParked && (
             <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-orange-200 bg-orange-50 px-3 py-2 text-sm text-orange-900">
               <CalendarClock className="h-4 w-4 shrink-0" />
@@ -495,7 +535,7 @@ export default function LeadProfile() {
             onClose={() => setLaterOpen(false)} onSaved={fetchLead} />
 
             <TabsContent value="overview" className="mt-0">
-              <OverviewTab lead={lead} users={users} canEdit={isOpen} onChanged={fetchLead} />
+              <OverviewTab lead={lead} users={users} canEdit={isOpen && access.edit} onChanged={fetchLead} />
             </TabsContent>
             <TabsContent value="journey" className="mt-0">
               <SalesJourneyTab
@@ -504,7 +544,7 @@ export default function LeadProfile() {
                 users={users}
                 journey={journey}
                 focusStep={focusStep}
-                canEdit={isOpen}
+                canEdit={isOpen && access.edit}
                 onChanged={() => { fetchLead(); journey.reload(); }}
                 onEditRequirement={() => setEditOpen(true)}
               />
@@ -535,7 +575,7 @@ export default function LeadProfile() {
         hint="The project made from this lead is removed and the lead goes back to its earlier status."
         onClose={() => setUndoOpen(false)} onConfirm={(remarks) => api.post(`/leads/${lead.id}/undo-conversion`, { remarks })} onDone={fetchLead} />
       <DeleteWithRemarkDialog open={deleteOpen} title="Delete lead" subject="Lead" onClose={() => setDeleteOpen(false)}
-        onConfirm={(reason) => leadApi.remove(lead.id, reason)} onDone={() => navigate("/leads")} />
+        onConfirm={(reason) => leadApi.remove(lead.id, reason)} onDone={() => navigate(isAdmin ? "/leads" : "/employee/leads")} />
       <MarkLostDialog open={lostOpen} onOpenChange={setLostOpen} lead={lead} onChanged={fetchLead} />
       <WinBackDialog open={winBackOpen} onOpenChange={setWinBackOpen} lead={lead} onChanged={fetchLead} />
       <ReopenDialog open={reopenOpen} onOpenChange={setReopenOpen} lead={lead} users={users} onChanged={fetchLead} />
@@ -678,7 +718,7 @@ function WinBackPicker({ date, onDate, allowNone }: { date: string; onDate: (d: 
   );
 }
 
-function LostBanner({ lead, onPlan }: { lead: Lead; onPlan: () => void }) {
+function LostBanner({ lead, onPlan }: { lead: Lead; onPlan?: () => void }) {
   const days = lead.winBackDate ? daysUntil(lead.winBackDate) : null;
   return (
     <div className="rounded-2xl border border-red-200 bg-red-50/60 p-4 flex flex-wrap items-start justify-between gap-3">

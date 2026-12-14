@@ -189,7 +189,7 @@ const rows: Rows = {
   'pw.requests.materialHint': ['Request materials for a task', 'किसी कार्य के लिए सामग्री मांगें', 'ஒரு பணிக்கான பொருட்களைக் கோரவும்', 'ఒక పని కోసం మెటీరియల్ అడగండి'],
   'pw.requests.manpower': ['Manpower Requests', 'जनशक्ति अनुरोध', 'ஆட்கள் கோரிக்கைகள்', 'మానవ వనరుల అభ్యర్థనలు'],
   'pw.requests.manpowerHint': ['Request additional workers', 'अतिरिक्त कर्मचारी मांगें', 'கூடுதல் பணியாளர்களைக் கோரவும்', 'అదనపు కార్మికులను అడగండి'],
-  'pw.requests.leads': ['My Leads', 'मेरी लीड', 'என் லீட்கள்', 'నా లీడ్‌లు'],
+  'pw.requests.leads': ['Leads', 'लीड', 'லீட்கள்', 'లీడ్‌లు'],
   'pw.requests.leadsHint': ['Add a new customer lead', 'नई ग्राहक लीड जोड़ें', 'புதிய வாடிக்கையாளர் லீடைச் சேர்க்கவும்', 'కొత్త కస్టమర్ లీడ్ జోడించండి'],
   'pw.requests.dailyReports': ['Daily Reports', 'दैनिक रिपोर्ट', 'தினசரி அறிக்கைகள்', 'రోజువారీ నివేదికలు'],
   'pw.requests.dailyReportsHint': ["Submit today's work report", 'आज की कार्य रिपोर्ट जमा करें', 'இன்றைய பணி அறிக்கையைச் சமர்ப்பிக்கவும்', 'ఈ రోజు పని నివేదికను సమర్పించండి'],

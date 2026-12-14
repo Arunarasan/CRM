@@ -155,6 +155,38 @@ public class HrController {
         return ResponseEntity.ok(employeeWorkResetService.reset(ids, dryRun));
     }
 
+    @Autowired
+    private com.arudra.crm.repository.EmployeeRepository leadAccessEmployees;
+
+    /** The lead rights granted to this employee. */
+    @GetMapping("/employees/{id}/lead-access")
+    @PreAuthorize("hasAuthority('ROLE_ADMIN')")
+    public ResponseEntity<Map<String, Object>> leadAccess(@PathVariable Long id) {
+        return leadAccessEmployees.findById(id)
+                .map(e -> ResponseEntity.ok(leadRights(e)))
+                .orElse(ResponseEntity.notFound().build());
+    }
+
+    /** Only the keys sent are changed. */
+    @PutMapping("/employees/{id}/lead-access")
+    @PreAuthorize("hasAuthority('ROLE_ADMIN')")
+    public ResponseEntity<Map<String, Object>> setLeadAccess(@PathVariable Long id, @RequestBody Map<String, Boolean> body) {
+        return leadAccessEmployees.findById(id).map(e -> {
+            if (body.containsKey("edit")) e.setCanEditAllLeads(Boolean.TRUE.equals(body.get("edit")));
+            if (body.containsKey("delete")) e.setCanDeleteLeads(Boolean.TRUE.equals(body.get("delete")));
+            if (body.containsKey("convert")) e.setCanConvertLeads(Boolean.TRUE.equals(body.get("convert")));
+            if (body.containsKey("team")) e.setCanAssignLeadTeam(Boolean.TRUE.equals(body.get("team")));
+            if (body.containsKey("close")) e.setCanCloseLeads(Boolean.TRUE.equals(body.get("close")));
+            leadAccessEmployees.save(e);
+            return ResponseEntity.ok(leadRights(e));
+        }).orElse(ResponseEntity.notFound().build());
+    }
+
+    private static Map<String, Object> leadRights(Employee e) {
+        return Map.of("edit", e.isCanEditAllLeads(), "delete", e.isCanDeleteLeads(), "convert", e.isCanConvertLeads(),
+                "team", e.isCanAssignLeadTeam(), "close", e.isCanCloseLeads());
+    }
+
     @GetMapping("/employees/{id}/login")
     @PreAuthorize("hasAuthority('ROLE_ADMIN')")
     public ResponseEntity<Map<String, Object>> employeeLogin(@PathVariable Long id) {

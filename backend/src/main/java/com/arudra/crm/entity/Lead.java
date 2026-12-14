@@ -106,6 +106,40 @@ public class Lead extends BaseEntity {
     @Column(name = "google_map_location", columnDefinition = "TEXT")
     private String googleMapLocation;
 
+    /** When and by whom (login) the map location was last set — stamped below, never taken from a request. */
+    @com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.READ_ONLY)
+    @Column(name = "location_set_at")
+    private LocalDateTime locationSetAt;
+
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @Column(name = "location_set_by")
+    private String locationSetBy;
+
+    @Transient
+    @lombok.Getter(lombok.AccessLevel.NONE)
+    @lombok.Setter(lombok.AccessLevel.NONE)
+    private String loadedMapLocation;
+
+    @PostLoad
+    void rememberMapLocation() {
+        loadedMapLocation = googleMapLocation;
+    }
+
+    private void stampMapLocation() {
+        String before = loadedMapLocation == null ? "" : loadedMapLocation.trim();
+        String now = googleMapLocation == null ? "" : googleMapLocation.trim();
+        if (before.equals(now)) return;
+        var auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+        locationSetAt = now.isEmpty() ? null : LocalDateTime.now();
+        locationSetBy = now.isEmpty() || auth == null ? null : auth.getName();
+        loadedMapLocation = googleMapLocation;
+    }
+
+    @PrePersist
+    void stampMapLocationOnCreate() {
+        stampMapLocation();
+    }
+
     // --- Property Details ---
     @Column(name = "property_type", length = 100)
     private String propertyType;
@@ -372,6 +406,7 @@ public class Lead extends BaseEntity {
     /** A lead that is converted, lost or cancelled is no longer waiting for a later follow-up. */
     @PreUpdate
     void leaveLaterWhenClosed() {
+        stampMapLocation();
         if (laterSince != null && (Boolean.TRUE.equals(isConverted)
                 || "Lost".equalsIgnoreCase(status) || "Cancelled".equalsIgnoreCase(status))) {
             laterSince = null;

@@ -30,6 +30,7 @@ import {
   formatINR, initials, relativeTime, statusStyle, JOURNEY_STAGE_META, type BoardColumn,
   type DashboardMetrics, type Lead, type LeadFilters, type LeadPeriodStats, type UserSummary,
 } from "./leads/constants";
+import { LocationMark } from "@/components/LocationMark";
 
 // Website catalog rows used by the enquiry filters (same source as the lead form's pickers).
 type CatalogCategory = { id: number; name: string; slug: string };
@@ -416,6 +417,7 @@ export default function Leads() {
           {(l.city || l.state) && (
             <div className="text-xs text-muted-foreground truncate">{[l.city, l.state].filter(Boolean).join(", ")}</div>
           )}
+          <LocationMark lead={l} className="mt-1" />
           {l.quoteApproved && <ApprovedBadge className="mt-1" />}
         </div>
       ),
@@ -784,6 +786,7 @@ export default function Leads() {
                         {(l.city || l.state) && (
                           <div className="text-xs text-muted-foreground truncate">{[l.city, l.state].filter(Boolean).join(", ")}</div>
                         )}
+                        <LocationMark lead={l} className="mt-1" />
                       </div>
                       {tempPill(l.leadTemperature)}
                     </div>
@@ -908,6 +911,13 @@ export default function Leads() {
           <select className={selectClass} value={filters.service} onChange={(e) => setFilter("service")(e.target.value)}>
             <option value="">All</option>
             {services.map((sv) => <option key={sv.id} value={sv.title}>{sv.title}</option>)}
+          </select>
+        </div>
+        <div className="space-y-1.5">
+          <label className="text-sm font-medium">Location</label>
+          <select className={selectClass} value={filters.noGpsPin} onChange={(e) => setFilter("noGpsPin")(e.target.value)}>
+            <option value="">All</option>
+            <option value="true">No GPS pin</option>
           </select>
         </div>
         {[

@@ -16,6 +16,8 @@ import {
 } from "../constants";
 import ExistingCustomerSearch from "@/pages/customers/ExistingCustomerSearch";
 import { EnquiryTag, enquiryDetails, enquiryTypeOf } from "../enquiry";
+import { useLeadAccess } from "../useLeadAccess";
+import { leadLocation } from "@/lib/leadLocation";
 
 // Overview = what a salesperson needs first, then the details.
 //   1. Key facts strip — budget, expected value, next follow-up, owner, source.
@@ -252,11 +254,13 @@ function saveLeadPatch(lead: Lead, patch: Record<string, any>): Promise<unknown>
   return leadApi.update(lead.id, payload);
 }
 
-function MapsLink({ parts }: { parts: (string | undefined | null)[] }) {
+function MapsLink({ parts, saved }: { parts: (string | undefined | null)[]; saved?: string }) {
   const query = parts.map((p) => (p || "").trim()).filter(Boolean).join(", ");
-  if (!query) return null;
+  // The saved pin / map link beats searching the typed address.
+  const { href } = leadLocation({ googleMapLocation: saved, address: query });
+  if (!href) return null;
   return (
-    <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`} target="_blank" rel="noopener noreferrer"
+    <a href={href} target="_blank" rel="noopener noreferrer"
       className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-800 hover:underline" title={`Open in Google Maps: ${query}`}>
       <Navigation className="h-3.5 w-3.5" /> Map
     </a>
@@ -287,6 +291,7 @@ export default function OverviewTab({
   canEdit: boolean;
   onChanged: () => void;
 }) {
+  const canTeam = useLeadAccess(lead.id).team;
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
@@ -438,7 +443,7 @@ export default function OverviewTab({
               valueClass={follow.className} hint={followOverdue ? "Overdue" : undefined} />
             <Fact icon={UserCircle2} label="Owner" value={owner || ""}
               hint={assigned.length > 1 ? `+${assigned.length - 1} more in team` : undefined}
-              onAdd={canEdit ? () => start("team") : undefined} />
+              onAdd={canTeam ? () => start("team") : undefined} />
             <Fact icon={Megaphone} label="Source" value={lead.leadSource || ""}
               hint={referrer ? `via ${referrer}` : undefined}
               onAdd={canEdit ? () => start("deal", "leadSource") : undefined} />
@@ -503,7 +508,7 @@ export default function OverviewTab({
               {renderSection(sectionById("dates"))}
 
               {showTeam && (
-                <Block id="ov-team" icon={Users} title="Team" onEdit={canEdit && !editing ? () => start("team") : undefined}>
+                <Block id="ov-team" icon={Users} title="Team" onEdit={canTeam && !editing ? () => start("team") : undefined}>
                   {editing ? (
                     <Dl compact>
                       {TEAM_ROLES.map((r) => (
@@ -770,7 +775,7 @@ function SiteRead({ lead }: { lead: Lead }) {
   return (
     <>
       {lead.siteAddress && (
-        <Item label="Site address (work location)" full action={<MapsLink parts={[lead.siteAddress, lead.city, lead.district, lead.state, lead.pincode]} />}>
+        <Item label="Site address (work location)" full action={<MapsLink saved={lead.googleMapLocation} parts={[lead.siteAddress, lead.city, lead.district, lead.state, lead.pincode]} />}>
           <span className="whitespace-pre-line">{lead.siteAddress}</span>
         </Item>
       )}

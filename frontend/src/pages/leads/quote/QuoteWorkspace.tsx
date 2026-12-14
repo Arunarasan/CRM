@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { toast } from "@/components/ui/toast";
 import { useAuth } from "@/hooks/useAuth";
+import { useLeadAccess } from "../useLeadAccess";
 import { boqApi, quoteWorkspaceApi, type LeadProjectStatus, type ProjectChangeResult, type ProjectQuoteStatus } from "@/api/boqApi";
 import { quotationApi } from "@/api/quotationApi";
 import type { Boq } from "@/types/boq";
@@ -76,7 +77,7 @@ export default function QuoteWorkspace({ leadId, projectId, onChanged, fieldMode
   const { hasAuthority, isAdmin } = useAuth();
   const canPrice = hasAuthority("BOQ_WRITE") || isAdmin;
   const canApprove = isAdmin || (canPrice && hasAuthority("QUOTATION_APPROVE"));
-  const canConvert = isAdmin || hasAuthority("QUOTATION_WRITE");
+  const canConvert = useLeadAccess(leadId).convert;
   // Changing a running project's quote: admins and project managers only.
   const canChangeProject = isAdmin;
   const projectMode = projectId != null;

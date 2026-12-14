@@ -1,9 +1,10 @@
 import { BaseInput } from '@/components/ui/input';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Plus, X, Phone, MapPin, Star, Search, Sparkles, CheckCircle2, TrendingUp,
-  ChevronRight, CalendarClock, Mail, FileText, SlidersHorizontal,
+  ChevronRight, CalendarClock, SlidersHorizontal,
 } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 import api from '@/lib/api';
 import { useT, dateLocale } from '@/i18n';
 import { employeePortalApi } from '@/api/employeePortalApi';
@@ -11,7 +12,9 @@ import { LeadSummary } from '@/types/employeePortal';
 import { PortalHeader, StatusPill, EmptyState, inr } from './_shared';
 import LeadFormDialog from '@/pages/leads/LeadFormDialog';
 import { ENQUIRY_TYPES, formatTime } from '@/pages/leads/constants';
-import { CATEGORY_GROUPS, EnquiryTag, categoryGroupOf, enquiryDetails, enquiryLabel, enquiryTypeOf, splitList } from '@/pages/leads/enquiry';
+import { CATEGORY_GROUPS, EnquiryTag, categoryGroupOf, enquiryDetails, enquiryTypeOf, splitList } from '@/pages/leads/enquiry';
+import { LocationMark } from '@/components/LocationMark';
+import { leadLocation } from '@/lib/leadLocation';
 
 type CatalogCategory = { id: number; name: string; slug: string };
 type CatalogProduct = { id: number; name: string; slug: string; categorySlug?: string };
@@ -24,7 +27,6 @@ const filterSelect = 'h-9 w-full min-w-0 rounded-lg border bg-background px-2 te
 const listHas = (v: string | null | undefined, name: string) =>
   splitList(v).some((x) => x.toLowerCase() === name.toLowerCase());
 
-const joinParts = (...parts: (string | number | false | undefined | null)[]) => parts.filter(Boolean).join(' · ');
 
 // ---- time-frame partitions for the entry / conversion stats ----
 type PeriodKey = 'TODAY' | 'WEEK' | 'MONTH' | 'ALL';
@@ -60,9 +62,9 @@ const tempDot: Record<string, string> = { hot: 'bg-rose-500', warm: 'bg-amber-50
 
 export default function Leads() {
   const { t, lang } = useT();
+  const navigate = useNavigate();
   const loc = dateLocale(lang);
   const fmtDate = (s?: string | null) => (s ? new Date(s).toLocaleDateString(loc, { day: 'numeric', month: 'short' }) : null);
-  const tr = (key: string, fb: string) => { const v = t(key); return v === key ? fb : v; };
   const [list, setList] = useState<LeadSummary[]>([]);
   const [open, setOpen] = useState(false);
   const [categories, setCategories] = useState<CatalogCategory[]>([]);
@@ -73,10 +75,17 @@ export default function Leads() {
   const [statusFilter, setStatusFilter] = useState<StatusKey>('ALL');
   const [search, setSearch] = useState('');
   const [showSearch, setShowSearch] = useState(false);
-  const [detail, setDetail] = useState<LeadSummary | null>(null);
   const [enq, setEnq] = useState<EnquiryFilters>(NO_ENQUIRY_FILTERS);
   const [showFilters, setShowFilters] = useState(false);
   const [catGroup, setCatGroup] = useState('');
+  const [noPin, setNoPin] = useState(false);
+  // "All leads" is paged and filtered on the server; "My leads" stays filtered here.
+  const [scope, setScope] = useState<'MINE' | 'ALL'>('MINE');
+  const [all, setAll] = useState<LeadSummary[]>([]);
+  const [allTotal, setAllTotal] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
+  const [page, setPage] = useState(0);
+  const request = useRef(0);
 
   const load = useCallback(() => {
     employeePortalApi.leads().then(setList).catch(() => {});
@@ -106,17 +115,55 @@ export default function Leads() {
     return { entered, converted, lost, rate };
   }, [periodLeads]);
 
-  const filtered = useMemo(() => {
+  const filtered_ = useMemo(() => {
     const q = search.trim().toLowerCase();
     return periodLeads
       .filter((l) => matchesStatus(l, statusFilter))
+      .filter((l) => !noPin || leadLocation(l).kind !== 'pin')
       .filter((l) => !catGroup || categoryGroupOf(l.requirementCategory) === catGroup)
       .filter((l) => !enq.enquiryType || enquiryTypeOf(l as any) === enq.enquiryType)
       .filter((l) => !enq.category || listHas(l.requirementCategory, enq.category))
       .filter((l) => !enq.product || listHas(l.requirementProduct, enq.product))
       .filter((l) => !enq.service || listHas(l.requirementService, enq.service))
-      .filter((l) => !q || [l.name, l.leadNumber, l.mobileNumber, l.city].some((v) => (v || '').toLowerCase().includes(q)));
-  }, [periodLeads, statusFilter, search, enq, catGroup]);
+      .filter((l) => !q || [l.name, l.leadNumber, l.mobileNumber, l.alternateMobile, l.city].some((v) => (v || '').toLowerCase().includes(q)));
+  }, [periodLeads, statusFilter, search, enq, catGroup, noPin]);
+
+  const loadAll = useCallback((pageNo: number) => {
+    const id = ++request.current;
+    const names = categories.map((c) => c.name);
+    const inGroup = names.filter((n) => categoryGroupOf(n) === catGroup);
+    employeePortalApi.allLeads({
+      page: pageNo,
+      noGpsPin: noPin ? 'true' : undefined,
+      search: search.trim() || undefined,
+      status: statusFilter === 'ALL' ? undefined : statusFilter,
+      enquiryType: enq.enquiryType || undefined,
+      category: enq.category || undefined,
+      product: enq.product || undefined,
+      service: enq.service || undefined,
+      from: period === 'ALL' ? undefined : new Date(periodStart(period)).toLocaleDateString('en-CA'),
+      categoryIn: catGroup && catGroup !== 'OTHERS' ? inGroup.join(',') || '__none__' : undefined,
+      categoryNotIn: catGroup === 'OTHERS' ? names.filter((n) => categoryGroupOf(n) !== 'OTHERS').join(',') : undefined,
+    }).then((r) => {
+      if (id !== request.current) return; // a newer filter change has replaced this request
+      setAll((prev) => (pageNo === 0 ? r.items : [...prev, ...r.items]));
+      setAllTotal(r.total); setHasMore(r.hasMore); setPage(pageNo);
+    }).catch(() => {});
+  }, [categories, catGroup, search, statusFilter, enq, period, noPin]);
+
+  useEffect(() => {
+    if (scope !== 'ALL') return;
+    const timer = setTimeout(() => loadAll(0), 300);
+    return () => clearTimeout(timer);
+  }, [scope, loadAll]);
+
+  const switchScope = (next: 'MINE' | 'ALL') => {
+    setScope(next);
+    setStatusFilter('ALL');
+    setPeriod(next === 'ALL' ? 'ALL' : 'MONTH');
+  };
+
+  const shown = scope === 'ALL' ? all : filtered_;
 
   const groupCounts = useMemo(() => {
     const out: Record<string, number> = {};
@@ -159,6 +206,15 @@ export default function Leads() {
       />
 
       <div className="mx-3 my-3 flex flex-col gap-3">
+        <div className="flex gap-1.5 rounded-2xl border bg-card p-1.5 shadow-sm">
+          {(['MINE', 'ALL'] as const).map((s) => (
+            <button key={s} type="button" onClick={() => switchScope(s)} aria-pressed={scope === s}
+              className={`flex-1 rounded-xl py-2 text-sm font-semibold ${scope === s ? 'bg-primary text-primary-foreground' : 'text-muted-foreground'}`}>
+              {t(s === 'MINE' ? 'pw.leads.mine' : 'pw.leads.all')}
+            </button>
+          ))}
+        </div>
+
         {/* Time-frame partition + entry / conversion stats */}
         <div className="rounded-2xl border bg-card p-3 shadow-sm">
           <div className="mb-2.5 flex gap-1.5">
@@ -193,7 +249,7 @@ export default function Leads() {
                 className={`flex items-center gap-2 rounded-xl border bg-card p-2 text-left shadow-sm ${active ? 'ring-2 ring-primary' : ''}`}>
                 <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${g.tone}`}><g.icon className="h-3.5 w-3.5" /></span>
                 <span className="min-w-0">
-                  <span className="block text-base font-bold leading-none">{groupCounts[g.key] ?? 0}</span>
+                  {scope === 'MINE' && <span className="block text-base font-bold leading-none">{groupCounts[g.key] ?? 0}</span>}
                   <span className="block truncate text-[10px] font-medium text-muted-foreground">{t(`pw.leads.group.${g.key}`)}</span>
                 </span>
               </button>
@@ -252,13 +308,17 @@ export default function Leads() {
             </div>
           )}
           <div className="-mx-3 flex gap-1.5 overflow-x-auto px-3 pb-0.5">
+            <button type="button" onClick={() => setNoPin((v) => !v)} aria-pressed={noPin}
+              className={`flex shrink-0 items-center gap-1 rounded-full px-3 py-1 text-xs font-semibold transition-colors ${noPin ? 'bg-amber-600 text-white' : 'bg-card text-muted-foreground shadow-sm'}`}>
+              <MapPin className="h-3 w-3" /> {t('pw.loc.noPin')}
+            </button>
             {STATUS_CHIPS.map((s) => {
               const count = s === 'ALL' ? periodLeads.length : periodLeads.filter((l) => matchesStatus(l, s)).length;
               return (
                 <button key={s} type="button" onClick={() => setStatusFilter(s)}
                   className={`flex shrink-0 items-center gap-1 rounded-full px-3 py-1 text-xs font-semibold transition-colors ${statusFilter === s ? 'bg-primary text-primary-foreground' : 'bg-card text-muted-foreground shadow-sm'}`}>
                   {t(`pw.leads.st.${s}`)}
-                  {count > 0 && <span className={`rounded-full px-1.5 text-[10px] ${statusFilter === s ? 'bg-white/25' : 'bg-muted text-muted-foreground'}`}>{count}</span>}
+                  {scope === 'MINE' && count > 0 && <span className={`rounded-full px-1.5 text-[10px] ${statusFilter === s ? 'bg-white/25' : 'bg-muted text-muted-foreground'}`}>{count}</span>}
                 </button>
               );
             })}
@@ -266,15 +326,16 @@ export default function Leads() {
         </div>
 
         {/* Lead cards */}
-        {filtered.length === 0 ? (
+        {scope === 'ALL' && <p className="text-[11px] font-medium text-muted-foreground">{t('pw.leads.total', { n: allTotal })}</p>}
+        {shown.length === 0 ? (
           <div className="rounded-xl border bg-card shadow-sm"><EmptyState message={list.length === 0 ? t('pw.leads.emptyNone') : t('pw.leads.emptyFilter')} /></div>
         ) : (
           <div className="grid grid-cols-1 gap-2 md:grid-cols-2 md:items-start [&>*]:min-w-0 md:[&>*:only-child]:col-span-2">
-            {filtered.map((l) => {
+            {shown.map((l) => {
               const temp = (l.leadTemperature || '').toLowerCase();
               const products = (l.requirementProduct || '').split(',').map((s) => s.trim()).filter(Boolean);
               return (
-                <button key={l.id} onClick={() => setDetail(l)}
+                <button key={l.id} onClick={() => navigate(`/leads/${l.id}`)}
                   className="w-full rounded-2xl border bg-card p-3 text-left shadow-sm transition active:scale-[0.99]">
                   <div className="flex items-start gap-3">
                     <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-sm font-bold ${avatarColor(l.name)}`}>
@@ -297,11 +358,13 @@ export default function Leads() {
                       <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
                         {l.mobileNumber && <span className="flex items-center gap-1"><Phone className="h-3 w-3" />{l.mobileNumber}</span>}
                         {l.city && <span className="flex items-center gap-1"><MapPin className="h-3 w-3" />{l.city}</span>}
+                        <LocationMark lead={l} />
                         <EnquiryTag type={enquiryTypeOf(l as any)} className="text-[10px]" />
                         {enquiryDetails(l as any).map((d) => <span key={d} className="rounded-full bg-violet-100 px-2 py-0.5 text-[10.5px] font-medium text-violet-700">{d}</span>)}
                         {l.requirementCategory && <span className="rounded-full bg-muted px-2 py-0.5 text-[10.5px] font-medium text-foreground/70">{l.requirementCategory}</span>}
                         {l.estimatedBudget != null && <span className="font-semibold text-foreground">{inr(l.estimatedBudget)}</span>}
                       </div>
+                      {scope === 'ALL' && l.ownerName && <p className="mt-1 text-[11px] text-muted-foreground">{t('pw.leads.owner')}: {l.ownerName}</p>}
                       {products.length > 0 && <p className="mt-1 truncate text-[11.5px] text-muted-foreground">{products.join(' · ')}</p>}
                       {fmtDate(l.nextFollowUpDate) && (
                         <p className="mt-1 flex items-center gap-1 text-[11px] font-medium text-amber-600"><CalendarClock className="h-3 w-3" /> {t('pw.leads.followUp', { date: fmtDate(l.nextFollowUpDate) ?? '' })}{formatTime(l.nextFollowUpTime) && `, ${formatTime(l.nextFollowUpTime)}`}</p>
@@ -316,60 +379,13 @@ export default function Leads() {
         )}
       </div>
 
-      {/* Lead detail sheet — read-only view of everything captured. */}
-      {detail && (
-        <div className="fixed inset-0 z-40 flex items-end bg-black/40" onClick={() => setDetail(null)}>
-          <div className="max-h-[90dvh] w-full max-w-md mx-auto sm:max-w-lg overflow-y-auto rounded-t-2xl bg-card p-4 pb-8" onClick={(e) => e.stopPropagation()}>
-            <div className="mb-3 flex items-start justify-between gap-2">
-              <div className="flex items-center gap-3">
-                <span className={`flex h-11 w-11 items-center justify-center rounded-full text-base font-bold ${avatarColor(detail.name)}`}>{initials(detail.name)}</span>
-                <div>
-                  <h2 className="text-base font-semibold leading-tight">{detail.name}</h2>
-                  <p className="text-[11px] text-muted-foreground">{detail.leadNumber}</p>
-                </div>
-              </div>
-              <button onClick={() => setDetail(null)} className="flex h-8 w-8 items-center justify-center rounded-full active:bg-accent"><X className="h-5 w-5" /></button>
-            </div>
-
-            <div className="mb-3 flex flex-wrap items-center gap-2">
-              <StatusPill status={isConverted(detail) ? 'CONVERTED' : (detail.status || 'NEW').toUpperCase()} />
-              {detail.leadTemperature && <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium">{tr(`pw.leads.temp.${detail.leadTemperature.toLowerCase()}`, detail.leadTemperature)}</span>}
-              {detail.rating ? <span className="flex items-center gap-0.5 text-amber-500">{Array.from({ length: detail.rating }).map((_, i) => <Star key={i} className="h-3.5 w-3.5 fill-current" />)}</span> : null}
-            </div>
-
-            <div className="flex flex-col gap-1">
-              {detail.mobileNumber && <DetailRow icon={Phone} label={t('pw.leads.mobile')} value={<a href={`tel:${detail.mobileNumber}`} className="text-primary">{detail.mobileNumber}</a>} />}
-              {detail.email && <DetailRow icon={Mail} label={t('pw.leads.email')} value={detail.email} />}
-              {(detail.address || detail.city) && <DetailRow icon={MapPin} label={t('pw.leads.location')} value={[detail.address, detail.city].filter(Boolean).join(', ')} />}
-              {enquiryTypeOf(detail as any) && (
-                <DetailRow icon={FileText} label={t('pw.leads.lookingFor')} value={joinParts(tr(`pw.enquiry.${enquiryTypeOf(detail as any)}`, enquiryLabel(enquiryTypeOf(detail as any)) ?? ''), ...enquiryDetails(detail as any))} />
-              )}
-              {detail.requirementCategory && <DetailRow icon={FileText} label={t('pw.leads.category')} value={detail.requirementCategory} />}
-              {detail.requirementProduct && <DetailRow icon={FileText} label={t('pw.leads.products')} value={detail.requirementProduct} />}
-              {detail.requirement && <DetailRow icon={FileText} label={t('pw.leads.requirement')} value={detail.requirement} />}
-              {detail.estimatedBudget != null && <DetailRow icon={TrendingUp} label={t('pw.leads.budget')} value={inr(detail.estimatedBudget)} />}
-              {fmtDate(detail.siteVisitDate) && <DetailRow icon={CalendarClock} label={t('pw.leads.siteVisit')} value={fmtDate(detail.siteVisitDate)!} />}
-              {fmtDate(detail.nextFollowUpDate) && <DetailRow icon={CalendarClock} label={t('pw.leads.nextFollowUp')} value={[fmtDate(detail.nextFollowUpDate), formatTime(detail.nextFollowUpTime)].filter(Boolean).join(', ')} />}
-              {detail.notes && <DetailRow icon={FileText} label={t('pw.leads.notes')} value={detail.notes} />}
-              {fmtDate(detail.createdAt) && <DetailRow icon={CalendarClock} label={t('pw.leads.added')} value={new Date(detail.createdAt!).toLocaleDateString(loc, { day: 'numeric', month: 'short', year: 'numeric' })} />}
-            </div>
-          </div>
-        </div>
+      {scope === 'ALL' && hasMore && (
+        <button type="button" onClick={() => loadAll(page + 1)} className="mx-3 mb-4 rounded-xl border bg-card py-2.5 text-sm font-semibold text-primary">
+          {t('pw.leads.more')}
+        </button>
       )}
 
       <LeadFormDialog open={open} onOpenChange={setOpen} onSubmit={createLead} submitLabel="Create Lead" />
-    </div>
-  );
-}
-
-function DetailRow({ icon: Icon, label, value }: { icon: React.ComponentType<{ className?: string }>; label: string; value: React.ReactNode }) {
-  return (
-    <div className="flex items-start gap-3 border-b py-2 last:border-0">
-      <Icon className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
-      <div className="min-w-0 flex-1">
-        <p className="text-[10.5px] font-semibold uppercase tracking-wide text-muted-foreground">{label}</p>
-        <p className="whitespace-pre-wrap break-words text-sm">{value}</p>
-      </div>
     </div>
   );
 }

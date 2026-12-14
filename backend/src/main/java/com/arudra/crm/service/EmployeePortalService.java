@@ -833,6 +833,23 @@ public class EmployeePortalService {
                 .stream().map(this::leadSummary).toList();
     }
 
+    /** Every lead in the app, paged, with the portal's filters. Any employee may view. */
+    public Map<String, Object> getAllLeads(User currentUser, String search, String status, String enquiryType,
+            String category, List<String> categoryIn, List<String> categoryNotIn, String product, String service,
+            LocalDate from, Boolean noGpsPin, int page) {
+        requireEmployee(currentUser);
+        Boolean converted = "Converted".equals(status) ? Boolean.TRUE : null;
+        String exact = converted != null || status == null || status.isBlank() ? null : status;
+        var result = leadService.getLeads(search, exact, null, null, null, null, null, null, null, converted,
+                null, null, from, null, null, enquiryType, category, categoryIn, categoryNotIn, product, service,
+                null, null, noGpsPin, "id", "desc", page, 20);
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("items", result.getContent().stream().map(this::leadSummary).toList());
+        m.put("total", result.getTotalElements());
+        m.put("hasMore", result.hasNext());
+        return m;
+    }
+
     /**
      * Creates a lead from the field. The employee owns it (lead_owner_id) so it shows up under
      * "My Leads"; status is forced to New for the manager-review workflow and conversion is never
@@ -949,8 +966,13 @@ public class EmployeePortalService {
         m.put("leadNumber", l.getLeadNumber());
         m.put("name", l.getName());
         m.put("mobileNumber", l.getMobileNumber());
+        m.put("alternateMobile", l.getAlternateMobile());
+        m.put("ownerName", l.getLeadOwner() != null ? l.getLeadOwner().getName() : null);
         m.put("email", l.getEmail());
         m.put("city", l.getCity());
+        m.put("address", l.getAddress());
+        m.put("siteAddress", l.getSiteAddress());
+        m.put("googleMapLocation", l.getGoogleMapLocation());
         m.put("status", l.getStatus());
         m.put("stage", l.getStage());
         m.put("requirementCategory", l.getRequirementCategory());

@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { MessageCircle, MoreHorizontal, Navigation, Pencil, Phone } from 'lucide-react';
 import { useT, tNow, dateLocale, currentLang } from '@/i18n';
 import ShareCatalogueDialog from '@/components/leads/ShareCatalogueDialog';
+import { leadLocation } from '@/lib/leadLocation';
+import { LocationMark } from '@/components/LocationMark';
 
 const has = (v: unknown) => v != null && String(v).trim() !== '';
 const list = (v?: string | null) => (v || '').split(',').map((x) => x.trim()).filter(Boolean);
@@ -18,16 +20,6 @@ function customerName(lead: any, fallback?: string | null): string {
   const name = String(lead?.name ?? '').trim();
   const bracket = name.match(/^.+\(([^()]+)\)\s*$/);
   return (bracket ? bracket[1].trim() : name) || fallback || tNow('pw.ld.customer');
-}
-
-/** Google Maps directions to the saved pin, else a search for the address. */
-function navigateHref(lead: any, place: string): string | null {
-  const g = lead?.googleMapLocation as string | undefined;
-  const m = g?.match(/(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)/);
-  if (m) return `https://www.google.com/maps/dir/?api=1&destination=${m[1]},${m[2]}`;
-  if (g && g.startsWith('http')) return g;
-  const addr = [place, lead?.state, lead?.pincode].filter(has).join(', ');
-  return addr ? 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(addr) : null;
 }
 
 /**
@@ -52,7 +44,7 @@ export default function LeadDetailsCard({ lead, fallbackName, onEdit, more }: {
   const chips = products.length ? products : list(lead?.requirementCategory);
   const leadBy = lead?.leadOwnerName || lead?.capturedByName || lead?.leadOwner?.name || lead?.createdByName;
   const leadDate = fmtDate(lead?.capturedAt || lead?.createdAt);
-  const navHref = navigateHref(lead, place);
+  const navHref = leadLocation(lead).href;
   const reqRows = ([
     ['pw.ld.rooms', lead?.roomsRequired],
     ['pw.ld.requirement', lead?.projectDescription],
@@ -87,6 +79,7 @@ export default function LeadDetailsCard({ lead, fallbackName, onEdit, more }: {
               className={`${roundBtn} ${showMore ? 'bg-[#EFF5F0]' : ''}`}><MoreHorizontal className="h-4 w-4" /></button>
           )}
         </div>
+        <LocationMark lead={lead ?? {}} className="mt-2" />
         {leadBy && (
           <p className="mt-2 text-[12px] text-[#6B726E]">
             {t('pw.ld.leadBy')}<span className="font-semibold text-[#33392F]">{leadBy}</span>{leadDate ? ` · ${leadDate}` : ''}

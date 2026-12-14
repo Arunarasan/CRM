@@ -2261,15 +2261,19 @@ public class EmployeeTaskService {
      * Quote) — the combined lead workspace edits the requirement alongside the quote.
      */
     public com.arudra.crm.entity.Lead leadForOpenLeadWork(Long leadId, User employee, String what) {
-        boolean onOpenTask = taskRepository.findByLeadId(leadId).stream()
+        if (!isOnOpenLeadWork(leadId, employee)) throw new IllegalStateException("Take a task on this lead first to " + what + ".");
+        return leadRepository.findById(leadId)
+                .orElseThrow(() -> new IllegalStateException("This lead no longer exists."));
+    }
+
+    /** True while the employee is actively on an open task of this lead. */
+    public boolean isOnOpenLeadWork(Long leadId, User employee) {
+        return taskRepository.findByLeadId(leadId).stream()
                 .filter(t -> !Boolean.TRUE.equals(t.getIsDeleted()))
                 .filter(t -> !"COMPLETED".equals(t.getStatus()) && !"CANCELLED".equals(t.getStatus()))
                 .anyMatch(t -> assignmentRepository.findByTaskId(t.getId()).stream()
                         .anyMatch(a -> a.getEmployee() != null && a.getEmployee().getId().equals(employee.getId())
                                 && ACTIVE_ASSIGNMENT_STATUSES.contains(a.getStatus()) && !"COMPLETED".equals(a.getStatus())));
-        if (!onOpenTask) throw new IllegalStateException("Take a task on this lead first to " + what + ".");
-        return leadRepository.findById(leadId)
-                .orElseThrow(() -> new IllegalStateException("This lead no longer exists."));
     }
 
     private com.arudra.crm.entity.Lead leadOf(Task task) {

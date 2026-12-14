@@ -81,13 +81,35 @@ public class LeadService {
     // Query / list
     // =====================================================================
 
+    @Transactional(readOnly = true)
+    public java.util.Map<String, Object> locationStamp(Long id) {
+        Lead lead = getLeadById(id);
+        java.util.Map<String, Object> m = new java.util.LinkedHashMap<>();
+        m.put("setAt", lead.getLocationSetAt());
+        m.put("setBy", lead.getLocationSetBy() == null ? null : userRepository.findByEmail(lead.getLocationSetBy())
+                .map(User::getName).orElse(null));
+        return m;
+    }
+
+    @Transactional
+    public void setMapPin(Long id, Double latitude, Double longitude, User user) {
+        if (latitude == null || longitude == null || Math.abs(latitude) > 90 || Math.abs(longitude) > 180) {
+            throw new IllegalArgumentException("A valid latitude and longitude are required");
+        }
+        Lead lead = getLeadById(id);
+        lead.setGoogleMapLocation(String.format(java.util.Locale.ROOT,
+                "https://www.google.com/maps?q=%.6f,%.6f", latitude, longitude));
+        leadRepository.save(lead);
+        logActivity(lead, "UPDATED", "GPS location set by " + (user != null ? user.getName() : "system"), user);
+    }
+
     public Page<Lead> getLeads(String search, String status, String stage, String source,
             String leadType, String priority, String temperature, String city,
             Long assignedEmployeeId, Boolean isConverted,
             BigDecimal budgetMin, BigDecimal budgetMax,
             LocalDate dateFrom, LocalDate dateTo, Boolean followUpDue,
             String enquiryType, String category, List<String> categoryIn, List<String> categoryNotIn,
-            String product, String service, Boolean hideLost, String journeyStage,
+            String product, String service, Boolean hideLost, String journeyStage, Boolean noGpsPin,
             String sortBy, String sortDir, int page, int size) {
 
         String sortField = (sortBy != null && SORTABLE_FIELDS.contains(sortBy)) ? sortBy : "id";
@@ -118,6 +140,7 @@ public class LeadService {
                 .and(LeadSpecification.hideLost(hideLost))
                 .and(LeadSpecification.journeyStage(journeyStage))
                 .and(LeadSpecification.categoryNotIn(categoryNotIn))
+                .and(LeadSpecification.noGpsPin(noGpsPin))
                 .and(LeadSpecification.listContains("requirementProduct", product))
                 .and(LeadSpecification.listContains("requirementService", service))
                 .and(LeadSpecification.matchesSearch(search));

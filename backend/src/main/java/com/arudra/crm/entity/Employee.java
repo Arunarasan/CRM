@@ -30,6 +30,28 @@ public class Employee extends BaseEntity {
     @Column(name = "user_id", unique = true)
     private Long userId;
 
+    /** May edit any lead from the employee portal (V178). Set only through the admin lead-access endpoint. */
+    @com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.READ_ONLY)
+    @Column(name = "can_edit_all_leads", nullable = false)
+    private boolean canEditAllLeads = false;
+
+    /** Admin-only lead actions granted to this employee (V179). */
+    @com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.READ_ONLY)
+    @Column(name = "can_delete_leads", nullable = false)
+    private boolean canDeleteLeads = false;
+
+    @com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.READ_ONLY)
+    @Column(name = "can_convert_leads", nullable = false)
+    private boolean canConvertLeads = false;
+
+    @com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.READ_ONLY)
+    @Column(name = "can_assign_lead_team", nullable = false)
+    private boolean canAssignLeadTeam = false;
+
+    @com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.READ_ONLY)
+    @Column(name = "can_close_leads", nullable = false)
+    private boolean canCloseLeads = false;
+
     @Column(length = 20)
     private String phone;
 

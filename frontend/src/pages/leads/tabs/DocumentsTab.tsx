@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
-import { FolderOpen, Plus, Trash2, FileIcon, Ruler, PhoneCall, GalleryHorizontal } from "lucide-react";
+import { Camera, FolderOpen,Plus, Trash2, FileIcon, Ruler, PhoneCall, GalleryHorizontal } from "lucide-react";
 import { measurementApi } from "@/api/measurementApi";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import EmptyState from "@/pages/customer360/components/EmptyState";
 import { leadApi } from "../leadApi";
+import { useLeadAccess } from "../useLeadAccess";
 import { formatDate } from "../constants";
 import { ListSkeleton, useLeadList } from "./shared";
 import AddDocumentDialog from "./AddDocumentDialog";
@@ -39,6 +40,16 @@ const measurementToFile = (f: MeasurementFile): ProjectFile => ({
   fileName: f.name, fileUrl: f.url, addedAt: f.date, editable: false, generated: false,
 });
 
+type FieldPhoto = { key: string; source: string; fileUrl: string; note?: string; addedBy?: string; createdAt?: string };
+const fieldToFile = (p: FieldPhoto): ProjectFile => {
+  const fileName = p.fileUrl.split("?")[0].split("/").pop() || "Photo";
+  return {
+    key: p.key, source: "LEAD", sourceLabel: p.source, type: "Site photo", kind: kindOfName(fileName),
+    category: "PHOTO", fileName, fileUrl: p.fileUrl, description: p.note, addedBy: p.addedBy, addedAt: p.createdAt,
+    editable: false, generated: false,
+  };
+};
+
 /** "View all" — opens the gallery at the first file of a group. */
 function ViewAllButton({ onClick }: { onClick: () => void }) {
   return (
@@ -59,8 +70,11 @@ export default function DocumentsTab({ leadId }: { leadId: string }) {
   const callUrls = new Set(calls.map((c) => c.fileUrl));
   const items = allItems.filter((d: any) => !callUrls.has(d.fileUrl));
   const [open, setOpen] = useState(false);
+  const canEdit = useLeadAccess(leadId).edit;
   const measurementFiles = useMeasurementFiles(leadId);
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
+  const { items: fieldPhotos } = useLeadList<FieldPhoto>(() => leadApi.getFieldPhotos(leadId), [leadId]);
+  const fieldFiles = fieldPhotos.map(fieldToFile);
 
   const remove = (doc: any) => {
     if (!confirm(`Remove document "${doc.fileName}"?`)) return;
@@ -75,7 +89,7 @@ export default function DocumentsTab({ leadId }: { leadId: string }) {
 
   // The gallery slides through files in the order they appear: measurement files, then each document group.
   const groupedDocs = (Object.values(grouped).flat() as any[]).filter((d) => d.fileUrl);
-  const viewerFiles = [...(measurementFiles || []).filter((f) => f.url).map(measurementToFile), ...groupedDocs.map(docToFile)];
+  const viewerFiles = [...fieldFiles, ...(measurementFiles || []).filter((f) => f.url).map(measurementToFile), ...groupedDocs.map(docToFile)];
   const view = (key: string) => {
     const i = viewerFiles.findIndex((f) => f.key === key);
     if (i >= 0) setViewerIndex(i);
@@ -83,6 +97,7 @@ export default function DocumentsTab({ leadId }: { leadId: string }) {
 
   return (
     <div className="space-y-4">
+    {fieldFiles.length > 0 && <FieldPhotosCard files={fieldFiles} onOpen={view} />}
     <MeasurementFiles files={measurementFiles} onOpen={view} />
     {calls.length > 0 && <CallRecordingsCard calls={calls} />}
     <Card>
@@ -125,9 +140,9 @@ export default function DocumentsTab({ leadId }: { leadId: string }) {
                             </button>
                             {meta}
                           </div>
-                          <Button variant="ghost" size="icon" className="text-destructive shrink-0" onClick={() => remove(doc)}>
+                          {canEdit && <Button variant="ghost" size="icon" className="text-destructive shrink-0" onClick={() => remove(doc)}>
                             <Trash2 className="h-4 w-4" />
-                          </Button>
+                          </Button>}
                         </div>
                       );
                     }
@@ -140,9 +155,9 @@ export default function DocumentsTab({ leadId }: { leadId: string }) {
                               <span className="text-sm font-medium truncate block">{doc.fileName}</span>
                               {meta}
                             </div>
-                            <Button variant="ghost" size="icon" className="text-destructive shrink-0" onClick={() => remove(doc)}>
+                            {canEdit && <Button variant="ghost" size="icon" className="text-destructive shrink-0" onClick={() => remove(doc)}>
                               <Trash2 className="h-4 w-4" />
-                            </Button>
+                            </Button>}
                           </div>
                           <AudioPlayer src={url} className="w-full" />
                         </div>
@@ -162,9 +177,9 @@ export default function DocumentsTab({ leadId }: { leadId: string }) {
                           )}
                           {meta}
                         </div>
-                        <Button variant="ghost" size="icon" className="text-destructive shrink-0" onClick={() => remove(doc)}>
+                        {canEdit && <Button variant="ghost" size="icon" className="text-destructive shrink-0" onClick={() => remove(doc)}>
                           <Trash2 className="h-4 w-4" />
-                        </Button>
+                        </Button>}
                       </div>
                     );
                   })}
@@ -179,7 +194,7 @@ export default function DocumentsTab({ leadId }: { leadId: string }) {
     </Card>
     {viewerIndex != null && (
       <FileViewer files={viewerFiles} index={viewerIndex} onIndex={setViewerIndex} onClose={() => setViewerIndex(null)}
-        onChanged={reload} canEdit
+        onChanged={reload} canEdit={canEdit}
         api={{
           update: (docId, b) => leadApi.updateDocument(leadId, docId, { fileName: b.fileName, documentType: b.documentType, description: b.remarks }),
           remove: (docId) => leadApi.deleteDocument(leadId, docId),
@@ -187,6 +202,36 @@ export default function DocumentsTab({ leadId }: { leadId: string }) {
         }} />
     )}
     </div>
+  );
+}
+
+/** Site-visit, task-form and task photos uploaded by the field team (read-only). */
+function FieldPhotosCard({ files, onOpen }: { files: ProjectFile[]; onOpen: (key: string) => void }) {
+  return (
+    <Card>
+      <CardHeader className="flex flex-row items-center justify-between">
+        <CardTitle className="flex items-center gap-2"><Camera className="h-4 w-4" /> Site photos from the field ({files.length})</CardTitle>
+        <ViewAllButton onClick={() => onOpen(files[0].key)} />
+      </CardHeader>
+      <CardContent>
+        <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-6">
+          {files.map((f) => (
+            <button key={f.key} type="button" onClick={() => onOpen(f.key)}
+              title={[f.sourceLabel, f.addedBy, f.addedAt && formatDate(f.addedAt)].filter(Boolean).join(" · ")}
+              className="min-w-0 text-left">
+              <span className="block aspect-square overflow-hidden rounded-lg border bg-muted">
+                {f.kind === "image"
+                  ? <img src={resolveFileUrl(f.fileUrl)} alt={f.fileName} loading="lazy" className="h-full w-full object-cover" />
+                  : <FileIcon className="m-auto h-full w-8 text-muted-foreground" />}
+              </span>
+              <span className="mt-1 block truncate text-xs text-muted-foreground">
+                {[f.sourceLabel, f.addedBy].filter(Boolean).join(" · ")}
+              </span>
+            </button>
+          ))}
+        </div>
+      </CardContent>
+    </Card>
   );
 }
 

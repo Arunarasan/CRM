@@ -15,6 +15,14 @@ public class LeadSpecification {
         return (root, query, criteriaBuilder) -> criteriaBuilder.equal(root.get("isDeleted"), false);
     }
 
+    /** Leads whose map location holds no coordinates (nothing saved, or only a short link / address). */
+    public static Specification<Lead> noGpsPin(Boolean only) {
+        return (root, query, cb) -> !Boolean.TRUE.equals(only) ? null : cb.or(
+                cb.isNull(root.get("googleMapLocation")),
+                cb.equal(cb.function("regexp_like", Integer.class, root.get("googleMapLocation"),
+                        cb.literal("-?[0-9]{1,2}[.][0-9]+ *, *-?[0-9]{1,3}[.][0-9]+")), 0));
+    }
+
     public static Specification<Lead> hasStatus(String status) {
         return (root, query, criteriaBuilder) -> {
             if (status == null || status.isEmpty()) return null;

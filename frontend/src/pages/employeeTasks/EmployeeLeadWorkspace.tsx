@@ -17,6 +17,7 @@ import RequirementFormSheet from './components/RequirementFormSheet';
 import { toast } from '@/components/ui/toast';
 import { statusMeta, REQUIREMENT_CODES, inLeadWorkspace } from './taskUtils';
 import { useT, dateLocale, currentLang } from '@/i18n';
+import { leadLocation } from '@/lib/leadLocation';
 
 /**
  * One screen per lead for the field employee, laid out like the office's lead page: a pinned header
@@ -60,14 +61,6 @@ function pickTask(list: TaskCard[], wanted: number | null): TaskCard | null {
 const has = (v: unknown) => v != null && String(v).trim() !== '';
 const digits = (s?: string | null) => (s || '').replace(/[^\d+]/g, '');
 
-function navigateHref(lead: any): string | null {
-  const g = lead?.googleMapLocation as string | undefined;
-  const m = g?.match(/(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)/);
-  if (m) return `https://www.google.com/maps/dir/?api=1&destination=${m[1]},${m[2]}`;
-  if (g && g.startsWith('http')) return g;
-  const addr = [lead?.address, lead?.city, lead?.state, lead?.pincode].filter(has).join(', ');
-  return addr ? 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(addr) : null;
-}
 
 export default function EmployeeLeadWorkspace() {
   const { t } = useT();
@@ -197,7 +190,7 @@ export default function EmployeeLeadWorkspace() {
   const name = has(who.contactPerson) ? String(who.contactPerson) : (who.name || t('pw.ld.customer'));
   const phone = who.mobileNumber || who.alternateMobile || who.whatsappNumber;
   const wa = who.whatsappNumber || phone;
-  const nav = navigateHref(who);
+  const nav = leadLocation(who).href;
   const place = [who.address, who.city].filter(has).join(', ');
   const chips = String(who.requirementProduct || who.requirementCategory || '').split(',').map((x) => x.trim()).filter(Boolean);
   const stageTask = current === 'requirement' ? reqTask : quoteTask;

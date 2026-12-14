@@ -12,6 +12,7 @@ import EmptyState from "@/pages/customer360/components/EmptyState";
 import { leadApi } from "../leadApi";
 import { TASK_TYPES, formatDateTime, type UserSummary } from "../constants";
 import { ListSkeleton, useLeadList } from "./shared";
+import { useAuth } from "@/hooks/useAuth";
 
 const isOverdue = (iso?: string | null, completed?: boolean) =>
   !!iso && !completed && new Date(iso).getTime() < Date.now();
@@ -31,6 +32,7 @@ const splitReminder = (iso?: string | null) => ({
 });
 
 export default function TasksTab({ leadId, users }: { leadId: string; users: UserSummary[] }) {
+  const { isAdmin } = useAuth();
   const { items, loading, reload } = useLeadList<any>(() => leadApi.getTasks(leadId), [leadId]);
   const [editorOpen, setEditorOpen] = useState(false);
   const [editing, setEditing] = useState<any | null>(null); // the raw task being edited; null = create
@@ -136,7 +138,7 @@ export default function TasksTab({ leadId, users }: { leadId: string; users: Use
     <Card>
       <CardHeader className="flex flex-row items-center justify-between">
         <CardTitle>Tasks &amp; Reminders</CardTitle>
-        <Button size="sm" onClick={openCreate}><Plus className="h-4 w-4 mr-1" /> Add Task</Button>
+        {isAdmin && <Button size="sm" onClick={openCreate}><Plus className="h-4 w-4 mr-1" /> Add Task</Button>}
       </CardHeader>
       <CardContent>
         {loading ? <ListSkeleton /> : cards.length === 0 ? (

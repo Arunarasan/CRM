@@ -6,7 +6,7 @@ import {
   EmployeeProfile, EmployeeDashboard, AttendanceEntry, LeaveRequestEntry,
   LeaveBalance, Payslip, SalarySummary, EmployeeDocumentEntry, MyProject, OtherProject, PickableTask,
   TimeStatus, Timesheet, TimesheetPeriod, MaterialOption, MaterialRequestEntry, MaterialRequestCreateBody,
-  LeadSummary, LeadCreateBody, ManpowerRequestEntry, ManpowerRequestCreateBody,
+  LeadSummary, LeadPage, LeadCreateBody, ManpowerRequestEntry, ManpowerRequestCreateBody,
   DailyReportEntry, DailyReportCreateBody, PersonalReminderEntry, ReminderCreateBody,
   MyBonuses, MyRewards, RewardHistory, MyCelebrations, PortalSearchResult, MonthlyEarning, PayrollRequestEntry, PayrollRequestCreateBody, MyLoan, MyAdvance,
   IncomingReceiptPo, ReceiptWarehouse, GoodsReceiptSubmission, MyReceipt,
@@ -159,6 +159,8 @@ export const employeePortalApi = {
 
   // Leads (create-only + own)
   leads: () => api.get<LeadSummary[]>(`${BASE}/leads`).then((r) => r.data),
+  allLeads: (params: Record<string, string | number | undefined>) =>
+    api.get<LeadPage>(`${BASE}/leads/all`, { params }).then((r) => r.data),
   createLead: (body: LeadCreateBody) => postOrQueue<LeadSummary>(`${BASE}/leads`, body, 'New lead'),
 
   // Manpower requests (own only)

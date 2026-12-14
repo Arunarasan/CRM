@@ -378,6 +378,10 @@ export interface LeadSummary {
   leadNumber: string;
   name: string;
   mobileNumber: string | null;
+  alternateMobile?: string | null;
+  ownerName?: string | null;
+  siteAddress?: string | null;
+  googleMapLocation?: string | null;
   email: string | null;
   city: string | null;
   status: string;
@@ -398,6 +402,12 @@ export interface LeadSummary {
   address?: string | null;
   requirement?: string | null;
   notes?: string | null;
+}
+
+export interface LeadPage {
+  items: LeadSummary[];
+  total: number;
+  hasMore: boolean;
 }
 
 export interface LeadCreateBody {

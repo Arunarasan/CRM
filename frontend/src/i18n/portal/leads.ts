@@ -2,7 +2,17 @@ import type { Rows } from './build';
 
 // My Leads list + the shared quick "Add Lead" sheet + enquiry tags.
 const rows: Rows = {
-  'pw.leads.title': ['My Leads', 'मेरी लीड', 'என் லீட்கள்', 'నా లీడ్‌లు'],
+  'pw.leads.title': ['Leads', 'लीड', 'லீட்கள்', 'లీడ్‌లు'],
+  'pw.leads.mine': ['My leads', 'मेरी लीड', 'என் லீட்கள்', 'నా లీడ్‌లు'],
+  'pw.leads.all': ['All leads', 'सभी लीड', 'அனைத்து லீட்கள்', 'అన్ని లీడ్‌లు'],
+  'pw.leads.owner': ['Owner', 'स्वामी', 'உரிமையாளர்', 'యజమాని'],
+  'pw.loc.pin': ['GPS pin', 'GPS पिन', 'GPS பின்', 'GPS పిన్'],
+  'pw.loc.link': ['Map link', 'मैप लिंक', 'மேப் இணைப்பு', 'మ్యాప్ లింక్'],
+  'pw.loc.address': ['Address only', 'सिर्फ़ पता', 'முகவரி மட்டும்', 'చిరునామా మాత్రమే'],
+  'pw.loc.none': ['No location', 'लोकेशन नहीं', 'இருப்பிடம் இல்லை', 'లొకేషన్ లేదు'],
+  'pw.loc.noPin': ['No GPS pin', 'GPS पिन नहीं', 'GPS பின் இல்லை', 'GPS పిన్ లేదు'],
+  'pw.leads.more': ['Load more', 'और दिखाएँ', 'மேலும் காட்டு', 'మరిన్ని చూపు'],
+  'pw.leads.total': ['{{n}} leads', '{{n}} लीड', '{{n}} லீட்கள்', '{{n}} లీడ్‌లు'],
   'pw.leads.add': ['Add', 'जोड़ें', 'சேர்', 'జోడించు'],
   'pw.leads.period.TODAY': ['Today', 'आज', 'இன்று', 'ఈ రోజు'],
   'pw.leads.period.WEEK': ['Week', 'सप्ताह', 'வாரம்', 'వారం'],

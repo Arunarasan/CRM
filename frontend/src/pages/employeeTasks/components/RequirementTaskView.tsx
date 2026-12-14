@@ -8,6 +8,8 @@ import { getBestPosition, locationErrorMessage, reverseGeocode } from '@/lib/geo
 import { LeadInfo, TaskDetail } from '@/types/employeeTask';
 import LeadDetailsCard from './LeadDetailsCard';
 import { useT, rich } from '@/i18n';
+import { LocationMark } from '@/components/LocationMark';
+import { leadLocation } from '@/lib/leadLocation';
 
 /**
  * Collect Requirement task page body — one card per question the field employee has:
@@ -77,12 +79,7 @@ export default function RequirementTaskView({ task, lead, canEdit, takeFirst, on
   const line1 = [lead.address, lead.landmark, lead.city].filter(has).join(', ');
   const line2 = [lead.district, lead.state, lead.pincode].filter(has).join(', ');
   const coords = parseCoords(lead.googleMapLocation);
-  const fullAddr = [line1, line2].filter(Boolean).join(', ');
-  const navHref = coords
-    ? `https://www.google.com/maps/dir/?api=1&destination=${coords.lat},${coords.lng}`
-    : has(lead.googleMapLocation) && String(lead.googleMapLocation).startsWith('http')
-      ? String(lead.googleMapLocation)
-      : fullAddr ? 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(fullAddr) : null;
+  const navHref = leadLocation(lead).href;
 
 
   // GPS pin + the street address for that spot (fills only the lead's blank address fields).
@@ -127,6 +124,7 @@ export default function RequirementTaskView({ task, lead, canEdit, takeFirst, on
                     </button>
                   )}
                 </div>
+                <LocationMark lead={lead} className="my-0.5" />
                 {line1 && <p className="truncate text-[14px] font-semibold text-[#1A211E]">{line1}</p>}
                 {line2 && <p className="truncate text-[12.5px] text-[#5B625E]">{line2}</p>}
                 {!line1 && !line2 && <p className="text-[12.5px] text-[#7A817C]">{coords ? t('pw.rt.pinned') : t('pw.rt.noAddress')}</p>}

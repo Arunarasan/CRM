@@ -633,6 +633,24 @@ public class EmployeePortalController {
         return ResponseEntity.ok(ApiResponse.success(portalService.getMyLeads(me())));
     }
 
+    @GetMapping("/leads/all")
+    @PreAuthorize(PORTAL)
+    public ResponseEntity<ApiResponse<Map<String, Object>>> allLeads(
+            @RequestParam(required = false) String search,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String enquiryType,
+            @RequestParam(required = false) String category,
+            @RequestParam(required = false) List<String> categoryIn,
+            @RequestParam(required = false) List<String> categoryNotIn,
+            @RequestParam(required = false) String product,
+            @RequestParam(required = false) String service,
+            @RequestParam(required = false) @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE) java.time.LocalDate from,
+            @RequestParam(required = false) Boolean noGpsPin,
+            @RequestParam(defaultValue = "0") int page) {
+        return ResponseEntity.ok(ApiResponse.success(portalService.getAllLeads(me(), search, status, enquiryType,
+                category, categoryIn, categoryNotIn, product, service, from, noGpsPin, page)));
+    }
+
     @PostMapping("/leads")
     @PreAuthorize(PORTAL)
     public ResponseEntity<ApiResponse<Map<String, Object>>> createLead(@RequestBody Map<String, Object> body) {

@@ -64,6 +64,10 @@ export const leadApi = {
   assignTeam: (id: number, roles: Record<string, number>) => api.put(`/leads/${id}/team`, roles),
   getAssignments: (id: string | number) => api.get(`/leads/${id}/assignments`),
 
+  location: (id: string | number) => api.get<{ setBy?: string; setAt?: string }>(`/leads/${id}/location`),
+  setLocation: (id: number, pin: { latitude: number; longitude: number }) =>
+    api.put<{ setBy?: string; setAt?: string }>(`/leads/${id}/location`, pin),
+
   updateReferral: (id: number, payload: {
     referralType: string | null;
     referredByCustomerId: number | null;
@@ -87,6 +91,7 @@ export const leadApi = {
   deleteNote: (id: string | number, noteId: number) => api.delete(`/leads/${id}/notes/${noteId}`),
 
   getDocuments: (id: string | number) => api.get(`/leads/${id}/documents`),
+  getFieldPhotos: (id: string | number) => api.get(`/leads/${id}/field-photos`),
   addDocument: (id: string | number, payload: any) => api.post(`/leads/${id}/documents`, payload),
   updateDocument: (id: string | number, documentId: number, payload: Record<string, any>) =>
     api.put(`/leads/${id}/documents/${documentId}`, payload).then((r) => r.data),

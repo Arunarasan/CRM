@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ClipboardList } from "lucide-react";
 import { dailyReportApi, type AdminDailyReport } from "@/api/dailyReportApi";
 import DailyReportCard from "@/components/hr/DailyReportCard";
+import { useAuth } from "@/hooks/useAuth";
 
 /**
  * Daily reports an employee tagged to this project or lead, shown in place on the Project Command
@@ -16,6 +17,7 @@ export default function EntityDailyReports({
   leadId?: number;
   title?: string;
 }) {
+  const { isAdmin } = useAuth();
   const [reports, setReports] = useState<AdminDailyReport[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -47,7 +49,7 @@ export default function EntityDailyReports({
           <div className="py-8 text-center text-slate-500">No daily reports linked here yet.</div>
         ) : (
           reports.map((r) => (
-            <DailyReportCard key={r.id} report={r} onReviewed={onReviewed} showLinks={false} />
+            <DailyReportCard key={r.id} report={r} onReviewed={isAdmin ? onReviewed : undefined} showLinks={false} />
           ))
         )}
       </div>

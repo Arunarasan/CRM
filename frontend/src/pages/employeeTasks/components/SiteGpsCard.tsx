@@ -4,6 +4,8 @@ import { employeeTaskApi } from '@/api/employeeTaskApi';
 import { getBestPosition, locationErrorMessage, reverseGeocode } from '@/lib/geo';
 import { MapThumb, parseCoords } from './RequirementTaskView';
 import { useT } from '@/i18n';
+import { LocationMark } from '@/components/LocationMark';
+import { leadLocation } from '@/lib/leadLocation';
 
 /**
  * The site's GPS pin on the Site Visit, Measure & Quote part: a map thumbnail, Navigate, and "Set GPS" which
@@ -16,9 +18,7 @@ export default function SiteGpsCard({ lead, taskId, onSaved }: { lead: any; task
   const [err, setErr] = useState('');
   const coords = parseCoords(lead?.googleMapLocation);
   const addr = [lead?.address, lead?.city].filter((x) => x && String(x).trim()).join(', ');
-  const navHref = coords
-    ? `https://www.google.com/maps/dir/?api=1&destination=${coords.lat},${coords.lng}`
-    : addr ? 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(addr) : null;
+  const navHref = leadLocation(lead).href;
 
   const setGps = async () => {
     if (!taskId) { setErr(t('pw.rt.takeFirst')); return; }
@@ -47,6 +47,7 @@ export default function SiteGpsCard({ lead, taskId, onSaved }: { lead: any; task
             </span>
             <div className="min-w-0">
               <p className="whitespace-nowrap text-[11px] font-bold uppercase tracking-wide text-[#0A573B]">{t('pw.rt.siteLocation')}</p>
+              <LocationMark lead={lead ?? {}} />
               {addr ? <p className="truncate text-[13.5px] font-semibold text-[#1A211E]">{addr}</p>
                 : <p className="text-[12.5px] text-[#7A817C]">{coords ? t('pw.rt.pinned') : t('pw.rt.noAddress')}</p>}
             </div>
