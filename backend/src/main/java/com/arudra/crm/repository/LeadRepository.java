@@ -32,7 +32,24 @@ public interface LeadRepository extends JpaRepository<Lead, Long>, JpaSpecificat
     @Query("SELECT l FROM Lead l WHERE l.nextFollowUpDate = :today")
     java.util.List<Lead> findLeadsForFollowUp(@Param("today") java.time.LocalDate today);
     
-    java.util.List<com.arudra.crm.entity.Lead> findByConvertedToCustomerId(Long customerId);
+    /**
+     * Every live lead of a customer: the ones converted to it, plus not-yet-converted ones carrying its
+     * email or one of its numbers (last 10 digits, since numbers are stored in every format).
+     */
+    String OF_CUSTOMER = " FROM leads l JOIN customers c ON c.id = :customerId "
+            + "WHERE l.is_deleted = 0 AND (l.converted_customer_id = c.id OR (l.converted_customer_id IS NULL AND ("
+            + "(TRIM(COALESCE(c.email, '')) <> '' AND LOWER(TRIM(l.email)) = LOWER(TRIM(c.email))) "
+            + "OR EXISTS (SELECT 1 FROM "
+            + "(SELECT phone AS num, id FROM customers UNION ALL SELECT alternate_phone, id FROM customers "
+            + " UNION ALL SELECT whatsapp_number, id FROM customers) n "
+            + "WHERE n.id = c.id AND CHAR_LENGTH(REGEXP_REPLACE(COALESCE(n.num, ''), '[^0-9]', '')) >= 10 "
+            + "AND RIGHT(REGEXP_REPLACE(n.num, '[^0-9]', ''), 10) IN ("
+            + "RIGHT(REGEXP_REPLACE(COALESCE(l.mobile_number, ''), '[^0-9]', ''), 10), "
+            + "RIGHT(REGEXP_REPLACE(COALESCE(l.alternate_mobile, ''), '[^0-9]', ''), 10), "
+            + "RIGHT(REGEXP_REPLACE(COALESCE(l.whatsapp_number, ''), '[^0-9]', ''), 10))))))";
+
+    @Query(value = "SELECT l.*" + OF_CUSTOMER + " ORDER BY l.id DESC", nativeQuery = true)
+    java.util.List<Lead> findAllOfCustomer(@Param("customerId") Long customerId);
 
     // Employee portal: leads a field employee raised (they own via lead_owner_id) — the
     // "own leads only" scope for the create-only self-service lead flow.
@@ -41,7 +58,9 @@ public interface LeadRepository extends JpaRepository<Lead, Long>, JpaSpecificat
     /** Leads whose collector reward a payslip paid — released again when that payslip is deleted. */
     java.util.List<Lead> findByLeadRewardSalaryRecordId(Long salaryRecordId);
 
-    Page<Lead> findByConvertedToCustomerId(Long customerId, Pageable pageable);
+    @Query(value = "SELECT l.*" + OF_CUSTOMER + " ORDER BY l.id DESC",
+            countQuery = "SELECT COUNT(*)" + OF_CUSTOMER, nativeQuery = true)
+    Page<Lead> findPageOfCustomer(@Param("customerId") Long customerId, Pageable pageable);
 
     // --- Lead number generation (LEAD-000001 pattern) ---
     @Query("SELECT l.leadNumber FROM Lead l WHERE l.leadNumber LIKE 'LEAD-%' ORDER BY l.leadNumber DESC")

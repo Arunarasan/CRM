@@ -2,7 +2,7 @@ import { BaseInput } from '@/components/ui/input';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Plus, X, Phone, MapPin, Star, Search, Sparkles, CheckCircle2, TrendingUp,
-  ChevronRight, CalendarClock, SlidersHorizontal,
+  ChevronRight, CalendarClock, SlidersHorizontal, Layers,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import api from '@/lib/api';
@@ -242,6 +242,12 @@ export default function Leads() {
 
         {/* Main product category cards — tap to filter, tap again to clear */}
         <div className="grid grid-cols-3 gap-2">
+          <button type="button" onClick={() => setCatGroup('')} aria-pressed={!catGroup}
+            className={`col-span-3 flex items-center gap-2 rounded-xl border bg-card p-2 text-left shadow-sm ${!catGroup ? 'ring-2 ring-primary' : ''}`}>
+            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary"><Layers className="h-3.5 w-3.5" /></span>
+            {scope === 'MINE' && <span className="text-base font-bold leading-none">{periodLeads.length}</span>}
+            <span className="truncate text-[11px] font-medium text-muted-foreground">{t('pw.leads.group.ALL')}</span>
+          </button>
           {CATEGORY_GROUPS.map((g) => {
             const active = catGroup === g.key;
             return (

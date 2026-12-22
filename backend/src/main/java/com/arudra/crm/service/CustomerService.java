@@ -46,7 +46,7 @@ public class CustomerService {
                     .convertValue(com.arudra.crm.dto.CustomerMapper.toDTO(c), java.util.Map.class));
             row.remove("panNumber");
             row.put("tags", c.getTags().stream().map(com.arudra.crm.entity.Tag::getName).sorted().collect(java.util.stream.Collectors.joining(", ")));
-            row.put("leadCount", leadRepository.findByConvertedToCustomerId(c.getId()).size());
+            row.put("leadCount", leadRepository.findAllOfCustomer(c.getId()).size());
             row.put("projectCount", projectRepository.findByCustomerId(c.getId()).size());
             java.math.BigDecimal paid = java.math.BigDecimal.ZERO;
             for (com.arudra.crm.entity.CustomerPayment p : customerPaymentRepository.findByCustomerId(c.getId())) {
@@ -307,7 +307,7 @@ public class CustomerService {
             return pm;
         }).collect(java.util.stream.Collectors.toList()));
 
-        profile.setLeads(leadRepository.findByConvertedToCustomerId(id).stream().map(l -> {
+        profile.setLeads(leadRepository.findAllOfCustomer(id).stream().map(l -> {
             com.arudra.crm.dto.CustomerProfileDTO.LeadMiniDTO lm = new com.arudra.crm.dto.CustomerProfileDTO.LeadMiniDTO();
             lm.setId(l.getId());
             lm.setStatus(l.getStatus());

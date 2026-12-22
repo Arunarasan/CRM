@@ -22,7 +22,7 @@ export default function LeadsTab({ customerId }: { customerId: string }) {
         {isLoading ? (
           <div className="space-y-2">{Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-10 w-full" />)}</div>
         ) : items.length === 0 ? (
-          <EmptyState icon={Target} title="No leads yet" description="Leads converted into this customer will appear here." />
+          <EmptyState icon={Target} title="No leads yet" description="Leads with this customer's phone number or email will appear here." />
         ) : (
           <>
             <Table>
