@@ -21,7 +21,6 @@ const rows: Rows = {
   'pw.leads.entered': ['Entered', 'दर्ज की गई', 'உள்ளிட்டவை', 'నమోదు చేసినవి'],
   'pw.leads.converted': ['Converted', 'परिवर्तित', 'மாற்றப்பட்டவை', 'మార్చినవి'],
   'pw.leads.rate': ['Rate', 'दर', 'விகிதம்', 'రేటు'],
-  'pw.leads.group.ALL': ['All categories', 'सभी श्रेणियां', 'அனைத்து வகைகள்', 'అన్ని వర్గాలు'],
   'pw.leads.group.NETLON': ['Netlon', 'नेटलॉन', 'நெட்லான்', 'నెట్లాన్'],
   'pw.leads.group.CURTAINS': ['Curtains', 'पर्दे', 'திரைச்சீலைகள்', 'కర్టెన్లు'],
   'pw.leads.group.BLINDS': ['Blinds', 'ब्लाइंड्स', 'பிளைண்ட்ஸ்', 'బ్లైండ్స్'],
