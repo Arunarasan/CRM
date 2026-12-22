@@ -6,7 +6,7 @@ import {
   CheckCircle, XCircle, PhoneCall, FileText, FolderKanban, ClipboardCheck,
   Target, Mail, Phone, CalendarPlus, MoreVertical, ChevronLeft, ChevronRight,
   RotateCcw, TrendingUp, CalendarClock, Undo2,
-  Wrench,
+  Wrench, Layers,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -189,11 +189,18 @@ export default function Leads() {
     return () => clearTimeout(t);
   }, [search]);
 
+  // The "All" category card: each lead once (the group counts overlap for multi-category leads).
+  const [allCount, setAllCount] = useState<number | undefined>(undefined);
+
   // Category cards count only the leads in the selected stage card (all live leads when none).
   const countStage = filters.journeyStage;
   const fetchCategoryCounts = useCallback(() => {
     leadApi.categoryCounts({ journeyStage: countStage || undefined })
       .then((res) => setCategoryCounts(res.data || [])).catch(() => {});
+    const stageFilters: Record<string, string> = countStage ? { journeyStage: countStage } : {};
+    if (countStage !== "LOST") stageFilters.hideLost = "true";
+    leadApi.list({ search: "", page: 0, size: 1, filters: stageFilters as Partial<LeadFilters> })
+      .then((res) => setAllCount(res.data.totalElements)).catch(() => {});
   }, [countStage]);
 
   const fetchDashboard = useCallback(() => {
@@ -615,14 +622,29 @@ export default function Leads() {
           Categories in <span className="font-semibold text-foreground">{stats.find((st) => isStatActive(st.patch))?.label ?? "this stage"}</span>
         </p>
       )}
-      <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+      <div className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-7 gap-2">
+        <button
+          type="button"
+          onClick={() => { setFilter("categoryGroup")(""); setViewMode("table"); }}
+          title="Show leads of all categories"
+          aria-pressed={!filters.categoryGroup}
+          className={`col-span-3 sm:col-span-1 p-2 bg-card rounded-lg border text-left flex items-center gap-2 shadow-sm transition-all hover:border-foreground/20 hover:shadow ${!filters.categoryGroup ? "ring-2 ring-primary" : ""}`}
+        >
+          <div className="h-7 w-7 rounded-md flex items-center justify-center shrink-0 bg-primary/10 text-primary">
+            <Layers size={14} />
+          </div>
+          <div className="min-w-0">
+            <p className="text-lg font-bold leading-none">{allCount ?? 0}</p>
+            <p className="text-[11px] font-medium text-muted-foreground truncate leading-tight mt-0.5">All</p>
+          </div>
+        </button>
         {CATEGORY_GROUPS.map((g) => {
           const active = filters.categoryGroup === g.key;
           return (
             <button
               key={g.key}
               type="button"
-              onClick={() => setFilter("categoryGroup")(active ? "" : g.key)}
+              onClick={() => { setFilter("categoryGroup")(active ? "" : g.key); setViewMode("table"); }}
               title={`Show ${g.label} leads`}
               aria-pressed={active}
               className={`p-2 bg-card rounded-lg border text-left flex items-center gap-2 shadow-sm transition-all hover:border-foreground/20 hover:shadow ${active ? "ring-2 ring-primary" : ""}`}

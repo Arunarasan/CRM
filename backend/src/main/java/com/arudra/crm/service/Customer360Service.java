@@ -158,12 +158,11 @@ public class Customer360Service {
         return (int) Math.max(0, Math.min(100, Math.round(score)));
     }
 
-    @Cacheable(value = "customer360", key = "'dashboard:' + #customerId")
     public CustomerDashboardStatsDTO getDashboardStats(Long customerId) {
         getCustomerOrThrow(customerId);
         CustomerDashboardStatsDTO dto = new CustomerDashboardStatsDTO();
 
-        List<Lead> leads = leadRepository.findByConvertedToCustomerId(customerId);
+        List<Lead> leads = leadRepository.findAllOfCustomer(customerId);
         dto.setTotalLeads(leads.size());
         dto.setWonLeads(leads.stream().filter(l -> isStatus(l.getStatus(), "WON", "CONVERTED")).count());
         dto.setLostLeads(leads.stream().filter(l -> isStatus(l.getStatus(), "LOST")).count());
@@ -227,7 +226,7 @@ public class Customer360Service {
     // ------------------------------------------------------------------
 
     public Page<Lead> getLeads(Long customerId, int page, int size) {
-        return leadRepository.findByConvertedToCustomerId(customerId, PageRequest.of(page, size));
+        return leadRepository.findPageOfCustomer(customerId, PageRequest.of(page, size));
     }
 
     public Page<SiteVisit> getSiteVisits(Long customerId, int page, int size) {
@@ -326,7 +325,7 @@ public class Customer360Service {
             }
         }
 
-        for (Lead lead : leadRepository.findByConvertedToCustomerId(customerId)) {
+        for (Lead lead : leadRepository.findAllOfCustomer(customerId)) {
             for (LeadDocument d : leadDocumentRepository.findByLeadId(lead.getId())) {
                 CustomerDocumentUnifiedDTO dto = new CustomerDocumentUnifiedDTO();
                 dto.setId(d.getId());
