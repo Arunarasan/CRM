@@ -25,7 +25,13 @@ interface AdminUser {
 const ACCOUNT_TYPES = [
   { role: "ROLE_ADMIN", label: "Admin" },
   { role: "ROLE_EMPLOYEE", label: "Employee" },
+  { role: "ROLE_WEBSITE_EDITOR", label: "Website editor" },
 ];
+
+const accountTypeOf = (roles: string[]) =>
+  roles.includes("ROLE_ADMIN") ? "ROLE_ADMIN"
+    : roles.includes("ROLE_WEBSITE_EDITOR") && !roles.includes("ROLE_EMPLOYEE") ? "ROLE_WEBSITE_EDITOR"
+    : "ROLE_EMPLOYEE";
 
 const prettyRole = (r: string) => r.replace(/^ROLE_/, "").replaceAll("_", " ");
 
@@ -70,7 +76,7 @@ export default function Users() {
 
   const openEdit = (u: AdminUser) => {
     setEditingId(u.id);
-    setForm({ name: u.name, email: u.email, phone: u.phone ?? "", password: "", roles: [u.roles.includes("ROLE_ADMIN") ? "ROLE_ADMIN" : "ROLE_EMPLOYEE"] });
+    setForm({ name: u.name, email: u.email, phone: u.phone ?? "", password: "", roles: [accountTypeOf(u.roles)] });
     setFormError("");
     setDialogOpen(true);
   };
@@ -85,7 +91,7 @@ export default function Users() {
       if (editingId) {
         // Only send roles when the type was changed, so legacy/customer accounts keep theirs.
         const orig = users.find((u) => u.id === editingId);
-        const origType = orig?.roles.includes("ROLE_ADMIN") ? "ROLE_ADMIN" : "ROLE_EMPLOYEE";
+        const origType = accountTypeOf(orig?.roles ?? []);
         const changed = form.roles[0] !== origType;
         await api.put(`/users/${editingId}`, {
           name: form.name, email: form.email, phone: form.phone, ...(changed ? { roles: form.roles } : {}),
@@ -263,7 +269,7 @@ export default function Users() {
             )}
             <div className="space-y-1">
               <Label>Account type</Label>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 {ACCOUNT_TYPES.map((t) => (
                   <label key={t.role} className={`flex items-center gap-2 text-sm cursor-pointer border rounded-md p-2 ${accountRole === t.role ? "border-primary bg-primary/5" : ""}`}>
                     <BaseInput type="radio" name="accountType" checked={accountRole === t.role}
@@ -273,7 +279,7 @@ export default function Users() {
                 ))}
               </div>
               <p className="text-xs text-muted-foreground">
-                Only Admin or Employee. Project manager, designer, etc. are work roles assigned on projects, not separate logins.
+                Website editor can open only the Website section. Project manager, designer, etc. are work roles assigned on projects, not separate logins.
               </p>
             </div>
           </div>

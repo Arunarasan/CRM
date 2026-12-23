@@ -69,6 +69,13 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                                 + "\"message\":\"Please set a new password before continuing.\"}");
                         return;
                     }
+                    if (outsideWebsiteEditorScope(userDetails, request)) {
+                        response.setStatus(HttpServletResponse.SC_FORBIDDEN);
+                        response.setContentType("application/json");
+                        response.getWriter().write("{\"success\":false,"
+                                + "\"message\":\"This account can only manage the website.\"}");
+                        return;
+                    }
                     UsernamePasswordAuthenticationToken authToken = new UsernamePasswordAuthenticationToken(
                             userDetails, null, userDetails.getAuthorities());
                     authToken.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
@@ -79,6 +86,23 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             }
         }
         filterChain.doFilter(request, response);
+    }
+
+    /**
+     * A website-editor-only login is held to the Website screens. Many endpoints only require a
+     * signed-in user, so permissions alone would leave them readable; this is an allow-list instead.
+     */
+    static boolean outsideWebsiteEditorScope(UserDetails userDetails, HttpServletRequest request) {
+        java.util.Set<String> roles = userDetails.getAuthorities().stream()
+                .map(org.springframework.security.core.GrantedAuthority::getAuthority)
+                .filter(a -> a.startsWith("ROLE_"))
+                .collect(java.util.stream.Collectors.toSet());
+        if (!roles.equals(java.util.Set.of("ROLE_WEBSITE_EDITOR"))) return false;
+        String path = request.getRequestURI().substring(request.getContextPath().length());
+        if (path.contains("..") || path.contains(";")) return true;
+        return !(path.startsWith("/api/website/") || path.startsWith("/api/auth/")
+                || path.startsWith("/api/public/") || path.startsWith("/api/files/")
+                || path.equals("/api/uploads") || path.startsWith("/uploads/"));
     }
 
     /**

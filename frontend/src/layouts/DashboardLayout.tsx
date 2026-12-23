@@ -57,7 +57,7 @@ export default function DashboardLayout() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const location = useLocation();
-  const { authorities, isAdmin, hasAuthority, isFieldEmployee } = useAuth();
+  const { authorities, isAdmin, hasAuthority, isFieldEmployee, isWebsiteEditor } = useAuth();
   const currentUser = getCurrentUser();
   const { t } = useT();
 
@@ -65,7 +65,8 @@ export default function DashboardLayout() {
   // everything rather than an empty sidebar (backend still enforces access).
   const legacySession = authorities.length === 0;
   const canSee = (item: { authority: string | null; adminOnly?: boolean }) =>
-    legacySession || (item.adminOnly ? isAdmin : item.authority === null || hasAuthority(item.authority));
+    legacySession || (isWebsiteEditor ? item.authority === "WEBSITE_READ"
+      : item.adminOnly ? isAdmin : item.authority === null || hasAuthority(item.authority));
   // Clock-ins waiting for an admin (field punches, failed checks) — shown on the HR & Payroll item.
   const pendingAttendance = usePendingAttendanceCount(canSee({ authority: "WORKFORCE_READ" }));
 
@@ -79,6 +80,7 @@ export default function DashboardLayout() {
   useEffect(() => { setDrawerOpen(false); }, [location.pathname]);
 
   const fetchUnreadCount = () => {
+    if (isWebsiteEditor) return;
     api.get("/notifications/unread-count")
       .then(res => setUnreadCount(res.data))
       .catch(() => {});
@@ -126,14 +128,16 @@ export default function DashboardLayout() {
           )}
         </NavLink>
       ))}
-      <NavLink to="/notifications" className={navLinkClass(mini)} title={mini ? t('nav.notifications') : undefined}>
-        {({ isActive }) => (
-          <>
-            <NavItemInner Icon={Bell} label={t('nav.notifications')} isActive={isActive} mini={mini} />
-            {!mini && unreadCount > 0 && <span className="bg-gold text-[#1a1205] text-[10px] font-bold px-2 py-0.5 rounded-full">{unreadCount}</span>}
-          </>
-        )}
-      </NavLink>
+      {!isWebsiteEditor && (
+        <NavLink to="/notifications" className={navLinkClass(mini)} title={mini ? t('nav.notifications') : undefined}>
+          {({ isActive }) => (
+            <>
+              <NavItemInner Icon={Bell} label={t('nav.notifications')} isActive={isActive} mini={mini} />
+              {!mini && unreadCount > 0 && <span className="bg-gold text-[#1a1205] text-[10px] font-bold px-2 py-0.5 rounded-full">{unreadCount}</span>}
+            </>
+          )}
+        </NavLink>
+      )}
       {(legacySession || isAdmin) && (
         <>
           <NavLink to="/users" className={navLinkClass(mini)} title={mini ? t('nav.users') : undefined}>
@@ -292,17 +296,19 @@ export default function DashboardLayout() {
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2.5">
-            <Link to="/notifications" className="relative p-2 rounded-lg text-muted-foreground hover:text-gold hover:bg-accent transition-colors" aria-label="Notifications">
-              <Bell className="w-5 h-5" />
-              {unreadCount > 0 && (
-                <span className="absolute top-1 right-1 flex h-4 min-w-4 px-1 items-center justify-center rounded-full bg-destructive text-[9px] font-bold text-white">
-                  {unreadCount > 9 ? '9+' : unreadCount}
-                </span>
-              )}
-            </Link>
-            <Link to="/notifications" className="hidden sm:inline-flex p-2 rounded-lg text-muted-foreground hover:text-gold hover:bg-accent transition-colors" aria-label="Messages">
-              <MessageSquare className="w-5 h-5" />
-            </Link>
+            {!isWebsiteEditor && (<>
+              <Link to="/notifications" className="relative p-2 rounded-lg text-muted-foreground hover:text-gold hover:bg-accent transition-colors" aria-label="Notifications">
+                <Bell className="w-5 h-5" />
+                {unreadCount > 0 && (
+                  <span className="absolute top-1 right-1 flex h-4 min-w-4 px-1 items-center justify-center rounded-full bg-destructive text-[9px] font-bold text-white">
+                    {unreadCount > 9 ? '9+' : unreadCount}
+                  </span>
+                )}
+              </Link>
+              <Link to="/notifications" className="hidden sm:inline-flex p-2 rounded-lg text-muted-foreground hover:text-gold hover:bg-accent transition-colors" aria-label="Messages">
+                <MessageSquare className="w-5 h-5" />
+              </Link>
+            </>)}
             {(legacySession || isAdmin) && (
               <Link to="/settings" className="hidden sm:inline-flex p-2 rounded-lg text-muted-foreground hover:text-gold hover:bg-accent transition-colors" aria-label="Settings">
                 <SettingsIcon className="w-5 h-5" />

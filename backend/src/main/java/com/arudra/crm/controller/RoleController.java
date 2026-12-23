@@ -22,10 +22,11 @@ public class RoleController {
 
     @GetMapping
     public ResponseEntity<List<String>> getRoles() {
-        // Logins are only Admin or Employee; other roles are work roles, not account types.
+        // Logins are Admin, Employee or Website editor; other roles are work roles, not account types.
         List<String> names = roleRepository.findAll().stream()
                 .map(Role::getName)
-                .filter(n -> n.equals("ROLE_ADMIN") || n.equals("ROLE_EMPLOYEE"))
+                .filter(n -> n.equals("ROLE_ADMIN") || n.equals("ROLE_EMPLOYEE")
+                        || n.equals("ROLE_WEBSITE_EDITOR"))
                 .sorted()
                 .toList();
         return ResponseEntity.ok(names);

@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { Navigate, useLocation } from "react-router-dom";
-import { getAuthorities, isFieldEmployeeOnly } from "@/hooks/useAuth";
+import { getAuthorities, isFieldEmployeeOnly, isWebsiteEditorOnly } from "@/hooks/useAuth";
 import Login from "@/pages/Login";
 
 function isAuthenticated(): boolean {
@@ -58,6 +58,12 @@ export function DesktopGuard({ children }: { children: React.ReactNode }) {
   if (!isAuthenticated()) {
     return <RedirectToSignIn />;
   }
+  if (isWebsiteEditorOnly(getAuthorities())) {
+    const path = location.pathname;
+    if (path !== "/website" && !path.startsWith("/website/")) {
+      return <Navigate to="/website" replace />;
+    }
+  }
   if (isFieldEmployeeOnly(getAuthorities())) {
     const path = location.pathname;
     const allowed = FIELD_EMPLOYEE_DESKTOP_ALLOW.some(
@@ -77,6 +83,9 @@ export function DesktopGuard({ children }: { children: React.ReactNode }) {
 export function EmployeeGuard({ children }: { children: React.ReactNode }) {
   if (!isAuthenticated()) {
     return <RedirectToSignIn />;
+  }
+  if (isWebsiteEditorOnly(getAuthorities())) {
+    return <Navigate to="/website" replace />;
   }
   return <>{children}</>;
 }

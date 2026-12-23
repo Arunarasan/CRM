@@ -37,6 +37,12 @@ export function isFieldEmployeeOnly(authorities: string[]): boolean {
   return roles.includes("ROLE_EMPLOYEE") && !roles.includes("ROLE_ADMIN");
 }
 
+/** A login that only manages the public website: sees the Website section and nothing else. */
+export function isWebsiteEditorOnly(authorities: string[]): boolean {
+  const roles = getRoleNames(authorities);
+  return roles.includes("ROLE_WEBSITE_EDITOR") && !roles.includes("ROLE_ADMIN") && !roles.includes("ROLE_EMPLOYEE");
+}
+
 export function useAuth() {
   const authorities = getAuthorities();
 
@@ -50,6 +56,7 @@ export function useAuth() {
     roleNames: getRoleNames(authorities),
     isAdmin: authorities.includes("ROLE_ADMIN"),
     isFieldEmployee: isFieldEmployeeOnly(authorities),
+    isWebsiteEditor: isWebsiteEditorOnly(authorities),
     hasAuthority,
     hasAnyAuthority,
   };

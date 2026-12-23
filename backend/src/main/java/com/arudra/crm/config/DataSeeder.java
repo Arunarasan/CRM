@@ -82,7 +82,9 @@ public class DataSeeder {
             // 1. Seed Roles
             List<String> roleNames = Arrays.asList("ROLE_ADMIN", "ROLE_EMPLOYEE", "ROLE_CONTRACTOR",
                     // Website customer portal login role.
-                    "ROLE_CUSTOMER");
+                    "ROLE_CUSTOMER",
+                    // Staff login limited to the Website / CMS screens.
+                    "ROLE_WEBSITE_EDITOR");
             for (String roleName : roleNames) {
                 if (roleRepository.findByName(roleName).isEmpty()) {
                     Role role = new Role();
@@ -244,7 +246,9 @@ public class DataSeeder {
             assignPermissionsToRole(roleRepository, permissionRepository, "ROLE_ADMIN",
                     "PAYROLL_READ", "PAYROLL_WRITE", "PAYROLL_PROCESS");
 
-            // Website / CMS management — admin-only for now.
+            // Website / CMS management — admins, plus the website-only account type.
+            assignPermissionsToRole(roleRepository, permissionRepository, "ROLE_WEBSITE_EDITOR",
+                    "WEBSITE_READ", "WEBSITE_WRITE");
             assignPermissionsToRole(roleRepository, permissionRepository, "ROLE_ADMIN",
                     "WEBSITE_READ", "WEBSITE_WRITE");
 

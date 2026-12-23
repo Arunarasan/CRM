@@ -198,9 +198,9 @@ public class UserService {
         }
         for (String name : roleNames) {
             if (name == null || name.isBlank()) continue;
-            if (!name.trim().equals("ROLE_ADMIN") && !name.trim().equals("ROLE_EMPLOYEE")) {
+            if (!List.of("ROLE_ADMIN", "ROLE_EMPLOYEE", "ROLE_WEBSITE_EDITOR").contains(name.trim())) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                        "Accounts can only be Admin or Employee.");
+                        "Accounts can only be Admin, Employee or Website editor.");
             }
             Role role = roleRepository.findByName(name.trim())
                     .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown role: " + name));
